@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -92,9 +93,30 @@ func NewNote(title, text string) (*Note, error) {
 	n.State.SoftWrap = true
 	n.State.Placeholder = "Leave room for a thought…"
 	n.State.Buffer.SetEditPolicy(n.policy)
+	n.State.Buffer.Language().LineCommentAt = n.lineCommentAt
+	n.State.Buffer.Language().BlockCommentAt = n.blockCommentAt
+	n.State.Bindings = []editor.Binding{{Mods: ui.Alt | ui.Shift, Key: ui.KeyA, Command: editor.ToggleBlockComment}}
 	n.State.OnInput = n.HandleInput
 	n.State.Select(blocks[0].Body, blocks[0].Body)
 	return n, nil
+}
+
+func (n *Note) lineCommentAt(s editor.Snapshot, line int) string {
+	at := s.LineStart(line)
+	return blockspike.LineComment(n.commentLanguageAt(s, at, at))
+}
+
+func (n *Note) blockCommentAt(s editor.Snapshot, start, end int) [2]string {
+	return blockspike.BlockComment(n.commentLanguageAt(s, start, end))
+}
+
+func (n *Note) commentLanguageAt(s editor.Snapshot, start, end int) string {
+	blocks := n.blocksAt(s)
+	i := sort.Search(len(blocks), func(i int) bool { return blocks[i].End >= start })
+	if i < len(blocks) && start >= blocks[i].Body && end <= blocks[i].End {
+		return blocks[i].Language
+	}
+	return "" // No comment may wrap or edit a divider.
 }
 
 // Handle native editing commands and editor keys here so find/rename fields

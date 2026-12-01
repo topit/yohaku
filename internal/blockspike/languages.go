@@ -32,6 +32,36 @@ func languageNamed(name string) *editor.Language {
 	return editor.LanguageNamed(name)
 }
 
+// LineComment returns the line prefix for a persisted block language.
+func LineComment(name string) string {
+	if language := commentLanguage(name); language != nil {
+		return language.LineComment
+	}
+	return ""
+}
+
+// BlockComment returns the delimiters for a persisted block language.
+func BlockComment(name string) [2]string {
+	if language := commentLanguage(name); language != nil {
+		return language.BlockComment
+	}
+	return [2]string{}
+}
+
+func commentLanguage(name string) *editor.Language {
+	switch name {
+	case "JSON": // MyGo highlights JSONC too; Yohaku's JSON mode is standard JSON.
+		return nil
+	case "JSX":
+		name = "JavaScript"
+	case "TSX":
+		name = "TypeScript"
+	case "Vue":
+		name = "HTML"
+	}
+	return languageNamed(name)
+}
+
 // HeynoteLanguage accepts Heynote's canonical tokens plus usual aliases.
 // Unknown languages remain unknown so the importer can report its fallback.
 func HeynoteLanguage(token string) string {
@@ -54,7 +84,18 @@ func HeynoteLanguage(token string) string {
 
 func makeExtraLanguages() map[string]*editor.Language {
 	out := map[string]*editor.Language{}
-	add := func(name string, lexer editor.Tokenizer) { out[name] = &editor.Language{Name: name, Tokenizer: lexer} }
+	add := func(name string, tokenizer editor.Tokenizer) {
+		language := &editor.Language{Name: name, Tokenizer: tokenizer}
+		if lexer, ok := tokenizer.(*syntaxLexer); ok {
+			if len(lexer.comments) > 0 {
+				language.LineComment = lexer.comments[0]
+			}
+			if len(lexer.blocks) > 0 {
+				language.BlockComment = lexer.blocks[0]
+			}
+		}
+		out[name] = language
+	}
 	quoted := []quote{{"\"", "\"", '\\', false}, {"'", "'", '\\', false}}
 	triple := append([]quote{{"\"\"\"", "\"\"\"", '\\', true}, {"'''", "'''", '\\', true}}, quoted...)
 	add("Clojure", &syntaxLexer{comments: []string{";"}, quotes: []quote{{"#\"", "\"", '\\', true}, {"\"", "\"", '\\', true}}, extra: "-?!*+/<>=.$%&:#", keywords: keywordSet("def defn defn- defmacro defmulti defmethod defonce defprotocol defrecord deftype fn let letfn loop recur if if-let if-not when when-let when-not cond case do doseq for lazy-seq try catch finally throw ns in-ns require import quote var set! new and or not", "true false nil"), rules: syntaxRules(`:[\pL_][\pL\pN_./?!*-]*`, editor.TokenConstant)})

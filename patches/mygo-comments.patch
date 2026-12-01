@@ -1,0 +1,143 @@
+--- a/ui/editor/syntax.go
++++ b/ui/editor/syntax.go
+@@ -87,6 +87,13 @@
+ 	// the first, else the second.
+ 	LineComment  string
+ 	BlockComment [2]string
++	// LineCommentAt overrides ToggleComment for mixed-language buffers.
++	// It receives the current snapshot and a zero-based line. An empty
++	// prefix skips that line without falling back to block comments.
++	LineCommentAt func(Snapshot, int) string
++	// BlockCommentAt overrides ToggleBlockComment for nonempty selections
++	// in a mixed-language buffer. An empty pair skips the byte range.
++	BlockCommentAt func(snapshot Snapshot, start, end int) [2]string
+ 	// Brackets are matched, highlighted at the caret, and indent the
+ 	// lines between them; AutoClose are closed as they are typed, and
+ 	// wrap the selection.
+--- a/ui/editor/lines.go
++++ b/ui/editor/lines.go
+@@ -333,17 +333,42 @@
+ 	if l == nil {
+ 		return false
+ 	}
+-	if l.LineComment == "" {
++	if l.LineCommentAt == nil && l.LineComment == "" {
+ 		if l.BlockComment[0] != "" {
+ 			return ed.toggleBlockComment()
+ 		}
+ 		return false
+ 	}
+ 	r := &ed.view.text
+-	prefix := l.LineComment
++	type commentSpan struct {
++		lineSpan
++		prefix string
++	}
++	var snapshot Snapshot
++	if l.LineCommentAt != nil {
++		snapshot = ed.buf().Snapshot()
++	}
++	var spans []commentSpan
++	for _, sp := range ed.selLines() {
++		if l.LineCommentAt == nil {
++			spans = append(spans, commentSpan{sp, l.LineComment})
++			continue
++		}
++		for line := sp.from; line <= sp.to; line++ {
++			prefix := l.LineCommentAt(snapshot, line)
++			if prefix == "" {
++				continue
++			}
++			if n := len(spans); n > 0 && spans[n-1].to+1 == line && spans[n-1].prefix == prefix {
++				spans[n-1].to = line
++			} else {
++				spans = append(spans, commentSpan{lineSpan{line, line}, prefix})
++			}
++		}
++	}
+ 	var edits []Edit
+-	spans := ed.selLines()
+ 	for _, sp := range spans {
++		prefix := sp.prefix
+ 		minIndent := -1
+ 		all := true
+ 		for line := sp.from; line <= sp.to; line++ {
+@@ -399,18 +424,31 @@
+ // comment, or unwraps it.
+ func (ed *editor) toggleBlockComment() bool {
+ 	l := ed.language()
+-	if l == nil || l.BlockComment[0] == "" {
++	if l == nil || l.BlockCommentAt == nil && l.BlockComment[0] == "" {
+ 		return false
+ 	}
+-	open, close := l.BlockComment[0], l.BlockComment[1]
+ 	r := &ed.view.text
++	var snapshot Snapshot
++	if l.BlockCommentAt != nil {
++		snapshot = ed.buf().Snapshot()
++	}
+ 	var edits []Edit
+ 	for _, s := range ed.sels {
+ 		a, z := s.start(), s.end()
+-		if s.empty() {
++		pair := l.BlockComment
++		if l.BlockCommentAt != nil {
++			if s.empty() {
++				continue
++			}
++			pair = l.BlockCommentAt(snapshot, a, z)
++			if pair[0] == "" {
++				continue
++			}
++		} else if s.empty() {
+ 			line := r.LineOf(a)
+ 			a, z = r.LineStart(line)+len(indentOf(r.Line(line))), r.LineEnd(line)
+ 		}
++		open, close := pair[0], pair[1]
+ 		t := r.Slice(a, z)
+ 		if strings.HasPrefix(t, open) && strings.HasSuffix(t, close) && len(t) >= len(open)+len(close) {
+ 			ol, cl := len(open), len(close)
+@@ -423,7 +461,26 @@
+ 		}
+ 		edits = append(edits, Edit{Start: a, End: a, Text: open + " "}, Edit{Start: z, End: z, Text: " " + close})
+ 	}
+-	return ed.apply(edits, editOther, nil)
++	if l.BlockCommentAt == nil {
++		return ed.apply(edits, editOther, nil)
++	}
++	// Include the new delimiters so the same shortcut unwraps them again.
++	sels := slices.Clone(ed.sels)
++	return ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
++		for i := range sels {
++			s := &sels[i]
++			switch {
++			case s.anchor < s.head:
++				s.anchor, s.head = move(s.anchor, biasLeft), move(s.head, biasRight)
++			case s.anchor > s.head:
++				s.anchor, s.head = move(s.anchor, biasRight), move(s.head, biasLeft)
++			default:
++				s.anchor = move(s.anchor, biasRight)
++				s.head = s.anchor
++			}
++		}
++		return sels
++	})
+ }
+ 
+ // manipulateLines sorts, reverses or dedupes the lines of the
+--- a/internal/darwin/surface.go
++++ b/internal/darwin/surface.go
+@@ -1340,7 +1340,12 @@
+ 			key := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Code: eventKeyCode(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")}
+ 			withheld := ime && s.hasMarkedText()
+ 			if !withheld {
+-				s.send(key)
++				handled := s.send(key)
++				if handled && mods == platform.ModAlt|platform.ModShift {
++					// Taken as a shortcut: don't also insert the layout's
++					// text, such as Å from Option-Shift-A on a US layout.
++					return
++				}
+ 			}
+ 			// Input methods see the key while a text input has the focus;
+ 			// they answer with insertText: or setMarkedText:.

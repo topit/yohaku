@@ -7,9 +7,120 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"yohaku/internal/desktop"
 	"yohaku/internal/notebook"
 )
+
+func TestToggleLineCommentShortcut(t *testing.T) {
+	for _, tc := range []struct {
+		name, language, before, after string
+		start, end                    int // offsets relative to the block body
+	}{
+		{"single indented line", "Go", "\t变量 := 1\nnext()", "\t// 变量 := 1\nnext()", 7, 7},
+		{"reverse selection stops at next line", "Python", "  one()\n\n    two()\nthree()", "  # one()\n\n  #   two()\nthree()", len("  one()\n\n    two()\n"), 4},
+		{"mixed selection", "Lua", "-- previous\ncall()", "-- -- previous\n-- call()", 0, len("-- previous\ncall()")},
+		{"extra language", "Mermaid", "graph TD", "%% graph TD", 0, 0},
+		{"plain text", "Plain Text", "text", "text", 0, 0},
+		{"block comments only", "CSS", "a { color: red }", "a { color: red }", 0, 0},
+		{"standard JSON", "JSON", `{"id":1}`, `{"id":1}`, 0, 0},
+		{"cross block selection", "Go", "go()\n" + notebook.Header("Plain Text") + "text\n" + notebook.Header("Python") + "py()", "// go()\n" + notebook.Header("Plain Text") + "text\n" + notebook.Header("Python") + "# py()", 0, len("go()\n" + notebook.Header("Plain Text") + "text\n" + notebook.Header("Python") + "py()")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			header := notebook.Header(tc.language)
+			n, err := notebook.NewNote("Comment test", header+tc.before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := desktop.New(&notebook.Book{Open: []*notebook.Note{n}}, notebook.Store{Dir: t.TempDir()})
+			defer a.Close()
+			tt := ui.NewTester(a.View, 800, 600)
+			selection := editor.Selection{Anchor: len(header) + tc.start, Head: len(header) + tc.end}
+			n.State.SetSelections(selection)
+			check := func(want string) {
+				t.Helper()
+				if got := n.State.Buffer.String(); got != header+want {
+					t.Fatalf("got %q, want %q", got, header+want)
+				}
+			}
+			tt.Key(ui.Cmd, ui.KeySlash)
+			check(tc.after)
+			if tc.before == tc.after {
+				if n.State.Buffer.CanUndo() || n.State.Selection() != selection {
+					t.Fatal("unsupported language changed history or selection")
+				}
+				return
+			}
+			tt.Key(ui.Cmd, ui.KeySlash)
+			check(tc.before)
+			tt.Command("undo")
+			check(tc.after)
+			tt.Command("undo")
+			check(tc.before)
+			if got := n.State.Selection(); got != selection {
+				t.Fatalf("undo restored selection %+v, want %+v", got, selection)
+			}
+			tt.Command("redo")
+			check(tc.after)
+		})
+	}
+}
+
+func TestToggleBlockCommentShortcut(t *testing.T) {
+	for _, tc := range []struct {
+		language, before, selected, after string
+		reverse                           bool
+	}{
+		{"Go", "prefix(值 + 1) // tail", "值 + 1", "prefix(/* 值 + 1 */) // tail", false},
+		{"HTML", "<main>\n  <a>one</a>\n  <b>two</b>\n</main>", "<a>one</a>\n  <b>two</b>", "<main>\n  <!-- <a>one</a>\n  <b>two</b> -->\n</main>", true},
+		{"CSS", "color: red", "color: red", "/* color: red */", false},
+		{"Python", "value = 1", "value = 1", "value = 1", false},
+		{"Plain Text", "words", "words", "words", false},
+		{"JSON", `{"id":1}`, `{"id":1}`, `{"id":1}`, false},
+		{"Go", "call()", "", "call()", false},
+		{"Go", "first()\n" + notebook.Header("Go") + "second()", "first()\n" + notebook.Header("Go") + "second()", "first()\n" + notebook.Header("Go") + "second()", false},
+	} {
+		t.Run(tc.language+"/"+tc.selected, func(t *testing.T) {
+			header := notebook.Header(tc.language)
+			n, err := notebook.NewNote("Comment test", header+tc.before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := desktop.New(&notebook.Book{Open: []*notebook.Note{n}}, notebook.Store{Dir: t.TempDir()})
+			defer a.Close()
+			tt := ui.NewTester(a.View, 800, 600)
+			start := len(header) + strings.Index(tc.before, tc.selected)
+			end := start + len(tc.selected)
+			if tc.reverse {
+				start, end = end, start
+			}
+			n.State.Select(start, end)
+			check := func(want string) {
+				t.Helper()
+				if got := n.State.Buffer.String(); got != header+want {
+					t.Fatalf("got %q, want %q", got, header+want)
+				}
+			}
+			tt.Key(ui.Alt|ui.Shift, ui.KeyA)
+			check(tc.after)
+			if tc.before == tc.after {
+				if n.State.Buffer.CanUndo() {
+					t.Fatal("no-op created an undo step")
+				}
+				return
+			}
+			tt.Key(ui.Alt|ui.Shift, ui.KeyA)
+			check(tc.before)
+			tt.Command("undo")
+			check(tc.after)
+			tt.Command("undo")
+			check(tc.before)
+			if got := n.State.Selection(); got.Anchor != start || got.Head != end {
+				t.Fatalf("undo restored selection %+v, want [%d, %d]", got, start, end)
+			}
+		})
+	}
+}
 
 func TestBindingsRecordConflictSaveRestoreAndScope(t *testing.T) {
 	dir := t.TempDir()

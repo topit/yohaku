@@ -116,6 +116,8 @@ run development and packaged copies against the same data directory concurrently
 | Add block / split at cursor | `⌘Enter` / `⌘⇧Enter` |
 | Insert an empty block before the current block | `⌥Enter` |
 | Choose current block language | `⌘L` |
+| Toggle line comments in languages that support them | `⌘/` |
+| Toggle a block comment around the selection in a single block | `⌥⇧A` |
 | Select current block / entire block note | `⌘A` / `⌘⇧A` |
 | Find and replace in a block note | `⌘F`, then expand replacement controls |
 | Undo / redo | `⌘Z` / `⌘⇧Z` |

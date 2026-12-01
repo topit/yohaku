@@ -3,7 +3,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
-stamp=$(cat patches/mygo-editor-policy.patch patches/mygo-line-dividers.patch patches/mygo-richtext-transfer.patch patches/mygo-inlay-cursor.patch patches/mygo-editor-hit-test.patch patches/mygo-inlay-padding.patch | cksum)
+stamp=$(cat patches/mygo-editor-policy.patch patches/mygo-line-dividers.patch patches/mygo-richtext-transfer.patch patches/mygo-inlay-cursor.patch patches/mygo-editor-hit-test.patch patches/mygo-inlay-padding.patch patches/mygo-comments.patch | cksum)
 if [ -f .deps/mygo/.yohaku-patch ]; then
     if [ "$(cat .deps/mygo/.yohaku-patch)" = "$stamp" ]; then exit 0; fi
     echo 'Refreshing disposable MyGo cache for the updated patches.'
@@ -22,6 +22,7 @@ patch -s -p1 -d "$temp" < patches/mygo-richtext-transfer.patch
 patch -s -p1 -d "$temp" < patches/mygo-inlay-cursor.patch
 patch -s -p1 -d "$temp" < patches/mygo-editor-hit-test.patch
 patch -s -p1 -d "$temp" < patches/mygo-inlay-padding.patch
+patch -s -p1 -d "$temp" < patches/mygo-comments.patch
 printf '%s\n' "$stamp" > "$temp/.yohaku-patch"
 # Only a cache bearing our stamp can reach this point. Prepare the replacement
 # completely before removing it; authored changes belong in patches/.
