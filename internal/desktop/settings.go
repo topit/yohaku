@@ -244,12 +244,9 @@ func (a *App) shortcutSettings(c *ui.Context) {
 		}
 		ui.Text(c, a.T(group.title)).FontSize(12).TextColor(a.colors.UI.TextMuted).Margin(12, 0, 6, 0)
 		for _, row := range rows {
-			keys := row[1]
-			if runtime.GOOS != "darwin" {
-				keys = strings.NewReplacer("⌘", "Ctrl+", "⇧", "Shift+", "⌥", "Alt+").Replace(keys)
-				if row[0] == "Find and replace" {
-					keys = "Ctrl+H"
-				}
+			keys := shortcutText(row[1], runtime.GOOS)
+			if runtime.GOOS != "darwin" && row[0] == "Find and replace" {
+				keys = "Ctrl+H"
 			}
 			ui.Row(c).FillWidth().Padding(8, 0).Gap(8).Children(func() {
 				ui.Text(c, a.T(row[0])).FontSize(12).Grow(1).MinWidth(0)

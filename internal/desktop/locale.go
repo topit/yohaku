@@ -1,6 +1,10 @@
 package desktop
 
-import _ "github.com/egoist/mygo/locales/zh-Hans"
+import (
+	"runtime"
+
+	_ "github.com/egoist/mygo/locales/zh-Hans"
+)
 
 // English source strings are stable keys. Only interface text is translated:
 // note titles, source code, language identifiers and diagnostic details are not.
@@ -266,10 +270,11 @@ var chinese = map[string]string{
 // T returns interface text in the saved language. Language changes are not
 // previewed: saving commits both our labels and MyGo's native control locale.
 func (a *App) T(source string) string {
-	if a.prefs.Language == "zh-Hans" {
-		if text, ok := chinese[source]; ok {
-			return text
+	if text, ok := chinese[source]; ok {
+		if a.prefs.Language == "zh-Hans" {
+			source = text
 		}
+		return shortcutText(source, runtime.GOOS)
 	}
 	return source
 }

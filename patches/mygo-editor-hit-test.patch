@@ -1,6 +1,6 @@
-diff --git a/.deps/mygo/ui/editor/hittest.go b/ui/editor/hittest.go
+diff --git a/ui/editor/hittest.go b/ui/editor/hittest.go
 new file mode 100644
-index 0000000..996cd1a
+index 0000000..80720b3
 --- /dev/null
 +++ b/ui/editor/hittest.go
 @@ -0,0 +1,37 @@
@@ -28,14 +28,14 @@ index 0000000..996cd1a
 +	if l.divider {
 +		return
 +	}
-+	ri := min(int((cy-g.rows)/float64(v.lineHeight)), len(l.rows)-1)
++	ri := min(int((cy-g.rows)/float64(l.rowHeight)), len(l.rows)-1)
 +	row := &l.rows[ri]
 +	for i, seg := range l.segs {
 +		if seg.kind != segInlay {
 +			continue
 +		}
 +		a, b := max(row.from, seg.disp), min(row.to, seg.disp+segLen(l, i))
-+		if a < b && cx >= v.xOf(l, row, a) && cx < v.xOf(l, row, b) {
++		if a < b && cx >= l.owner.xOf(l, row, a) && cx < l.owner.xOf(l, row, b) {
 +			return line, l.start + seg.from
 +		}
 +	}

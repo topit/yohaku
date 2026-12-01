@@ -995,6 +995,17 @@ func TestBlockPresentationAlternatesWithoutChangingDocument(t *testing.T) {
 	}
 }
 
+func fakeDefaultHeynoteNotes(t *testing.T) string {
+	t.Helper()
+	base := t.TempDir()
+	if runtime.GOOS == "windows" {
+		t.Setenv("APPDATA", base)
+		return filepath.Join(base, "Heynote", "notes")
+	}
+	t.Setenv("HOME", base)
+	return filepath.Join(base, "Library", "Application Support", "Heynote", "notes")
+}
+
 func TestDefaultHeynoteImportRequiresConsentAndDoesNotRepeat(t *testing.T) {
 	for _, allow := range []bool{false, true} {
 		name := "decline"
@@ -1002,9 +1013,7 @@ func TestDefaultHeynoteImportRequiresConsentAndDoesNotRepeat(t *testing.T) {
 			name = "allow"
 		}
 		t.Run(name, func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			dir := filepath.Join(home, "Library", "Application Support", "Heynote", "notes")
+			dir := fakeDefaultHeynoteNotes(t)
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -1081,9 +1090,7 @@ func TestDefaultHeynoteImportRequiresConsentAndDoesNotRepeat(t *testing.T) {
 }
 
 func TestDefaultHeynoteImportFailureAndAtomicCompletion(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	dir := filepath.Join(home, "Library", "Application Support", "Heynote", "notes")
+	dir := fakeDefaultHeynoteNotes(t)
 	store := notebook.Store{Dir: filepath.Join(t.TempDir(), "session")}
 	a := desktop.New(notebook.NewBook(), store)
 	defer a.Close()

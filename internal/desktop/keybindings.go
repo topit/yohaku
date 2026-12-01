@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"maps"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -75,7 +76,16 @@ func parseBinding(s string) (ui.Modifiers, ui.Key, bool) {
 }
 
 func bindingText(s string) string {
-	return strings.NewReplacer("Cmd+", "⌘", "Alt+", "⌥", "Shift+", "⇧", "Comma", ",").Replace(s)
+	return shortcutText(strings.NewReplacer("Cmd+", "⌘", "Alt+", "⌥", "Shift+", "⇧", "Comma", ",").Replace(s), runtime.GOOS)
+}
+
+var nonMacShortcut = strings.NewReplacer("⌘", "Ctrl+", "⇧", "Shift+", "⌥", "Alt+")
+
+func shortcutText(s, platform string) string {
+	if platform == "darwin" {
+		return s
+	}
+	return nonMacShortcut.Replace(s)
 }
 
 func effectiveBinding(cmd appCommand, overrides map[string]string) string {
@@ -100,7 +110,7 @@ func (a *App) bindingTitle(title, fallback string) string {
 			return bindingText(effectiveBinding(cmd, a.prefs.Bindings))
 		}
 	}
-	return fallback
+	return shortcutText(fallback, runtime.GOOS)
 }
 
 func (a *App) validateBindings(overrides map[string]string) error {

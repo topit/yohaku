@@ -1,22 +1,26 @@
---- a/ui/editor/syntax.go
-+++ b/ui/editor/syntax.go
-@@ -87,6 +87,13 @@
- 	// the first, else the second.
- 	LineComment  string
- 	BlockComment [2]string
-+	// LineCommentAt overrides ToggleComment for mixed-language buffers.
-+	// It receives the current snapshot and a zero-based line. An empty
-+	// prefix skips that line without falling back to block comments.
-+	LineCommentAt func(Snapshot, int) string
-+	// BlockCommentAt overrides ToggleBlockComment for nonempty selections
-+	// in a mixed-language buffer. An empty pair skips the byte range.
-+	BlockCommentAt func(snapshot Snapshot, start, end int) [2]string
- 	// Brackets are matched, highlighted at the caret, and indent the
- 	// lines between them; AutoClose are closed as they are typed, and
- 	// wrap the selection.
+diff --git a/internal/darwin/surface.go b/internal/darwin/surface.go
+index b68ddab..e6e69b1 100644
+--- a/internal/darwin/surface.go
++++ b/internal/darwin/surface.go
+@@ -1383,7 +1383,12 @@ func registerSurfaceClass() {
+ 			key := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Code: eventKeyCode(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")}
+ 			withheld := ime && s.hasMarkedText()
+ 			if !withheld {
+-				s.send(key)
++				handled := s.send(key)
++				if handled && mods == platform.ModAlt|platform.ModShift {
++					// Taken as a shortcut: don't also insert the layout's
++					// text, such as Å from Option-Shift-A on a US layout.
++					return
++				}
+ 			}
+ 			// Input methods see the key while a text input has the focus;
+ 			// they answer with insertText: or setMarkedText:.
+diff --git a/ui/editor/lines.go b/ui/editor/lines.go
+index 22cafbf..9d578b7 100644
 --- a/ui/editor/lines.go
 +++ b/ui/editor/lines.go
-@@ -333,17 +333,42 @@
+@@ -361,17 +361,42 @@ func (ed *editor) toggleComment() bool {
  	if l == nil {
  		return false
  	}
@@ -62,7 +66,7 @@
  		minIndent := -1
  		all := true
  		for line := sp.from; line <= sp.to; line++ {
-@@ -399,18 +424,31 @@
+@@ -427,18 +452,31 @@ func (ed *editor) toggleComment() bool {
  // comment, or unwraps it.
  func (ed *editor) toggleBlockComment() bool {
  	l := ed.language()
@@ -97,7 +101,7 @@
  		t := r.Slice(a, z)
  		if strings.HasPrefix(t, open) && strings.HasSuffix(t, close) && len(t) >= len(open)+len(close) {
  			ol, cl := len(open), len(close)
-@@ -423,7 +461,26 @@
+@@ -451,7 +489,26 @@ func (ed *editor) toggleBlockComment() bool {
  		}
  		edits = append(edits, Edit{Start: a, End: a, Text: open + " "}, Edit{Start: z, End: z, Text: " " + close})
  	}
@@ -125,19 +129,21 @@
  }
  
  // manipulateLines sorts, reverses or dedupes the lines of the
---- a/internal/darwin/surface.go
-+++ b/internal/darwin/surface.go
-@@ -1340,7 +1340,12 @@
- 			key := platform.SurfaceEvent{Kind: platform.KeyPressed, Key: eventKey(ev), PhysicalKey: physicalKey(ev), Code: eventKeyCode(ev), Mods: mods, Repeat: sendBool(ev, "isARepeat")}
- 			withheld := ime && s.hasMarkedText()
- 			if !withheld {
--				s.send(key)
-+				handled := s.send(key)
-+				if handled && mods == platform.ModAlt|platform.ModShift {
-+					// Taken as a shortcut: don't also insert the layout's
-+					// text, such as Å from Option-Shift-A on a US layout.
-+					return
-+				}
- 			}
- 			// Input methods see the key while a text input has the focus;
- 			// they answer with insertText: or setMarkedText:.
+diff --git a/ui/editor/syntax.go b/ui/editor/syntax.go
+index d68858a..49c20d0 100644
+--- a/ui/editor/syntax.go
++++ b/ui/editor/syntax.go
+@@ -91,6 +91,13 @@ type Language struct {
+ 	// the first, else the second.
+ 	LineComment  string
+ 	BlockComment [2]string
++	// LineCommentAt overrides ToggleComment for mixed-language buffers.
++	// It receives the current snapshot and a zero-based line. An empty
++	// prefix skips that line without falling back to block comments.
++	LineCommentAt func(Snapshot, int) string
++	// BlockCommentAt overrides ToggleBlockComment for nonempty selections
++	// in a mixed-language buffer. An empty pair skips the byte range.
++	BlockCommentAt func(snapshot Snapshot, start, end int) [2]string
+ 	// Brackets are matched, highlighted at the caret, and indent the
+ 	// lines between them; AutoClose are closed as they are typed, and
+ 	// wrap the selection.

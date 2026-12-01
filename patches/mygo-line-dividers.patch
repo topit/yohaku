@@ -1,225 +1,20 @@
---- a/ui/editor/state.go
-+++ b/ui/editor/state.go
-@@ -33,6 +33,10 @@
- 	// LineNumbers shows the numbers of lines in the gutter, absolute by
- 	// default.
- 	LineNumbers LineNumbers
-+	// LineNumber maps a zero-based buffer line to its displayed number.
-+	// Zero or negative hides its label. Nil uses the normal numbering.
-+	// It changes only presentation, not offsets, navigation or copied text.
-+	LineNumber func(line int) int
- 	// ReadOnly makes the text selectable and copyable, not editable.
- 	ReadOnly bool
- 	// Whitespace says where spaces and tabs show as dots and arrows:
-@@ -123,6 +127,13 @@
- 	// where they are as the text is edited: compute them again when the
- 	// buffer's Version changes.
- 	TextBackgrounds []TextBackground
-+	// DividerLines shows lines exactly matching these strings as rules,
-+	// without glyphs. They occupy one row, do not wrap, and pointer/keyboard
-+	// navigation skips their text. Buffer offsets, selection, copy, find
-+	// and undo still refer to the original text; a selected or found
-+	// divider is highlighted across its row. This is presentation only:
-+	// use a Buffer edit policy if these lines must not be edited.
-+	DividerLines []string
- 	// OnInput sees each input event before the editor, as keys for a
- 	// mode of the app's such as Vim's: returning true takes it, and the
- 	// editor leaves it. Text typed at the carets comes as InputText;
-@@ -232,6 +243,7 @@
- 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
- 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, gutterMarks: st.GutterMarks,
- 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
-+		dividerLines: st.DividerLines, lineNumber: st.LineNumber,
- 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
- 		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: 3,
- 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
---- a/ui/editor/editor.go
-+++ b/ui/editor/editor.go
-@@ -31,6 +31,7 @@
- 	wrap          bool
- 	wrapColumn    int
- 	lineNumbers   LineNumbers
-+	lineNumber    func(int) int
- 	whitespace    Whitespace
- 	wrapGuides    []int
- 	indentGuides  bool
-@@ -47,6 +48,7 @@
- 	gutterMarks   []GutterMark
- 	backgrounds   []LineBackground
- 	textBgs       []TextBackground
-+	dividerLines  []string
- 	diffBase      *Buffer
- 	onCompletion  func(CompletionRequest)
- 	onHover       func(HoverRequest)
-@@ -269,6 +271,12 @@
- 		ed.resetForBuffer()
- 	}
- 	ed.view.setBuffer(buf)
-+	if !slices.Equal(ed.view.dividers, o.dividerLines) {
-+		ed.view.dividers = slices.Clone(o.dividerLines)
-+		ed.view.lines.m = nil
-+		ed.view.heights.wraps.reset(ed.view.text.LineCount(), ed.view.wrap)
-+		ed.view.wrapAt, ed.view.maxLine = 0, 0
-+	}
- 	if ed.sels == nil {
- 		ed.sels = []sel{{goal: -1, id: 0}}
- 		ed.nextID = 1
-@@ -498,6 +506,9 @@
- 		return v.text.LineEnd(line)
- 	}
- 	l := v.line(line)
-+	if l.divider {
-+		return min(v.text.LineStart(line+1), v.text.Len())
-+	}
- 	ri := 0
- 	switch {
- 	case y < g.rows:
-@@ -532,7 +543,7 @@
- 				ri++
- 			} else {
- 				next := line + 1
--				for next < n && v.heights.isHidden(next) {
-+				for next < n && (v.heights.isHidden(next) || v.isDivider(next)) {
- 					next++
- 				}
- 				if next >= n {
-@@ -546,11 +557,11 @@
- 				ri--
- 			} else {
- 				prev := line - 1
--				for prev >= 0 && v.heights.isHidden(prev) {
-+				for prev >= 0 && (v.heights.isHidden(prev) || v.isDivider(prev)) {
- 					prev--
- 				}
- 				if prev < 0 {
--					return 0, goal
-+					return ed.overDividers(off, 0), goal
- 				}
- 				line, l = prev, v.line(prev)
- 				ri = len(l.rows) - 1
---- a/ui/editor/view.go
-+++ b/ui/editor/view.go
-@@ -46,7 +46,8 @@
- 	heights heights
- 	// inlays are texts shown in lines that are not part of them, sorted
- 	// by offset.
--	inlays []inlay
-+	inlays   []inlay
-+	dividers []string
- 
- 	lines   lineCache
- 	shaped  shapeCache
-@@ -78,17 +79,18 @@
- 
- // lineLayout is a line laid out for display.
- type lineLayout struct {
--	n     int
--	start int    // the byte of the text it starts at
--	text  string // the line, without its newline
--	disp  string // as displayed: tabs expanded, inlays inserted
--	segs  []dispSeg
--	rows  []rowLayout
--	toks  []Token
--	exact bool      // toks from a confirmed state
--	faces []faceRun // the faces of toks, none when all are regular
--	width float32
--	used  uint64
-+	n       int
-+	start   int    // the byte of the text it starts at
-+	text    string // the line, without its newline
-+	disp    string // as displayed: tabs expanded, inlays inserted
-+	segs    []dispSeg
-+	rows    []rowLayout
-+	toks    []Token
-+	exact   bool      // toks from a confirmed state
-+	divider bool      // an opaque rule in place of the line's glyphs
-+	faces   []faceRun // the faces of toks, none when all are regular
-+	width   float32
-+	used    uint64
- }
- 
- // dispSeg maps a run of the displayed text to the line's: text, a tab
-@@ -496,7 +498,7 @@
- 			// A guess: the highlighter may know better now. The layout
- 			// depends on the tokens only through their faces.
- 			l.toks, l.exact = v.tokens(n, l.text, l.toks[:0])
--			if v.styled {
-+			if v.styled && !l.divider {
- 				v.faceScratch = v.facesOf(l, v.faceScratch[:0])
- 				if !slices.Equal(v.faceScratch, l.faces) {
- 					delete(v.lines.m, n)
-@@ -510,8 +512,11 @@
- 	l.start = v.text.LineStart(n)
- 	l.text = v.text.Slice(l.start, v.text.LineEnd(n))
- 	l.toks, l.exact = v.tokens(n, l.text, nil)
--	v.display(l)
--	if v.styled {
-+	l.divider = v.isDivider(n)
-+	if !l.divider {
-+		v.display(l)
-+	}
-+	if v.styled && !l.divider {
- 		v.faceScratch = v.facesOf(l, v.faceScratch[:0])
- 		if len(v.faceScratch) > 0 {
- 			l.faces = slices.Clone(v.faceScratch)
-@@ -715,6 +720,9 @@
- // toDisp maps a byte of the line to its displayed byte; after places an
- // offset at an inlay after it.
- func (l *lineLayout) toDisp(col int, after bool) int {
-+	if l.divider {
-+		return 0
-+	}
- 	if l.segs == nil {
- 		return col
- 	}
-@@ -759,6 +767,9 @@
- // fromDisp maps a displayed byte to the byte of the line, the nearest
- // edge for a byte inside a tab or an inlay.
- func (l *lineLayout) fromDisp(d int) int {
-+	if l.divider {
-+		return len(l.text)
-+	}
- 	if l.segs == nil {
- 		return min(d, len(l.text))
- 	}
+diff --git a/ui/editor/commands.go b/ui/editor/commands.go
+index 81ced9e..61e27d0 100644
 --- a/ui/editor/commands.go
 +++ b/ui/editor/commands.go
-@@ -397,7 +397,7 @@
+@@ -397,7 +397,7 @@ func (ed *editor) move(extend bool, fn func(sel) int) bool {
  	sels := slices.Clone(ed.sels)
  	for i := range sels {
  		s := &sels[i]
--		to := ed.overFolds(s.head, fn(*s))
-+		to := ed.overDividers(s.head, ed.overFolds(s.head, fn(*s)))
+-		to := ed.stepTo(*s, fn)
++		to := ed.overDividers(s.head, ed.stepTo(*s, fn))
  		if extend {
  			s.head = to
  		} else {
---- a/ui/editor/paint.go
-+++ b/ui/editor/paint.go
-@@ -367,6 +367,10 @@
- 	ct := ed.theme
- 	l := v.line(line)
- 	lh := v.lineHeight
-+	if l.divider {
-+		ed.paintDivider(p, r, f, l, g)
-+		return
-+	}
- 	ox := r.X + ed.textX - ed.scrollX
- 	textRect := ui.Rect{X: r.X + ed.gutterW, W: r.W - ed.gutterW}
- 	var style lineLook
-@@ -752,6 +756,12 @@
- 				if ed.o.lineNumbers == LineNumbersRelative && line != cur {
- 					n = max(line-cur, cur-line)
- 				}
-+				if ed.o.lineNumber != nil {
-+					n = ed.o.lineNumber(line)
-+					if n <= 0 {
-+						n = -1
-+					}
-+				}
- 				if n >= 0 {
- 					s := strconv.Itoa(n)
- 					lay := v.shaped.get(s, v.style)
---- a/ui/editor/divider.go
+diff --git a/ui/editor/divider.go b/ui/editor/divider.go
+new file mode 100644
+index 0000000..6e22fdc
+--- /dev/null
 +++ b/ui/editor/divider.go
 @@ -0,0 +1,74 @@
 +package editor
@@ -296,7 +91,10 @@
 +		p.Fill(row, ed.theme.LineNumber.Alpha(0.3), 0)
 +	}
 +}
---- a/ui/editor/divider_test.go
+diff --git a/ui/editor/divider_test.go b/ui/editor/divider_test.go
+new file mode 100644
+index 0000000..1dd90e5
+--- /dev/null
 +++ b/ui/editor/divider_test.go
 @@ -0,0 +1,115 @@
 +package editor_test
@@ -414,15 +212,241 @@
 +		t.Fatalf("custom/hidden line labels not painted correctly: %v", red)
 +	}
 +}
---- a/ui/editor/theme.go
-+++ b/ui/editor/theme.go
-@@ -13,0 +14,3 @@
-+	// GutterBackground overrides the backdrop behind line numbers.
-+	// Zero leaves the editor Background visible, as before.
-+	GutterBackground ui.Color
+diff --git a/ui/editor/editor.go b/ui/editor/editor.go
+index 132de31..cd279f7 100644
+--- a/ui/editor/editor.go
++++ b/ui/editor/editor.go
+@@ -32,6 +32,7 @@ type options struct {
+ 	wrap          bool
+ 	wrapColumn    int
+ 	lineNumbers   LineNumbers
++	lineNumber    func(int) int
+ 	whitespace    Whitespace
+ 	wrapGuides    []int
+ 	indentGuides  bool
+@@ -49,6 +50,7 @@ type options struct {
+ 	gutterMarks   []GutterMark
+ 	backgrounds   []LineBackground
+ 	textBgs       []TextBackground
++	dividerLines  []string
+ 	diffBase      *Buffer
+ 	onCompletion  func(CompletionRequest)
+ 	onHover       func(HoverRequest)
+@@ -298,6 +300,12 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
+ 		ed.resetForBuffer()
+ 	}
+ 	ed.view.setBuffer(buf)
++	if !slices.Equal(ed.view.dividers, o.dividerLines) {
++		ed.view.dividers = slices.Clone(o.dividerLines)
++		ed.view.lines.m = nil
++		ed.view.heights.wraps.reset(ed.view.text.LineCount(), ed.view.wrap)
++		ed.view.wrapAt, ed.view.maxLine = 0, 0
++	}
+ 	if ed.sels == nil {
+ 		ed.sels = []sel{{goal: -1, id: 0}}
+ 		ed.nextID = 1
+@@ -543,6 +551,9 @@ func (ed *editor) offsetAt(x float32, y float64) int {
+ 		return v.text.LineEnd(line)
+ 	}
+ 	l := v.line(line)
++	if l.divider {
++		return min(v.text.LineStart(line+1), v.text.Len())
++	}
+ 	ri := 0
+ 	switch {
+ 	case y < g.rows:
+@@ -615,7 +626,7 @@ func (ed *editor) verticalMove(off int, goal float32, rows int) (int, float32) {
+ 				ri++
+ 			} else {
+ 				next := line + 1
+-				for next < n && v.heights.isHidden(next) {
++				for next < n && (v.heights.isHidden(next) || v.isDivider(next)) {
+ 					next++
+ 				}
+ 				if next >= n {
+@@ -629,11 +640,11 @@ func (ed *editor) verticalMove(off int, goal float32, rows int) (int, float32) {
+ 				ri--
+ 			} else {
+ 				prev := line - 1
+-				for prev >= 0 && v.heights.isHidden(prev) {
++				for prev >= 0 && (v.heights.isHidden(prev) || v.isDivider(prev)) {
+ 					prev--
+ 				}
+ 				if prev < 0 {
+-					return 0, goal
++					return ed.overDividers(off, 0), goal
+ 				}
+ 				line, l = prev, v.line(prev)
+ 				ri = len(l.rows) - 1
+diff --git a/ui/editor/paint.go b/ui/editor/paint.go
+index 15b2f46..5b1d1eb 100644
 --- a/ui/editor/paint.go
 +++ b/ui/editor/paint.go
-@@ -727,0 +728,3 @@
+@@ -378,6 +378,10 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
+ 	ct := ed.theme
+ 	l := v.line(line)
+ 	lh := l.rowHeight
++	if l.divider {
++		ed.paintDivider(p, r, f, l, g)
++		return
++	}
+ 	ox := r.X + ed.textX - ed.scrollX
+ 	textRect := ui.Rect{X: r.X + ed.gutterW, W: r.W - ed.gutterW}
+ 	var style lineLook
+@@ -746,6 +750,9 @@ func (ed *editor) paintGutter(p *ui.Painter, r ui.Rect, f *frame) {
+ 	numbersOn := ed.numbersOn()
+ 	cur := v.text.LineOf(ed.primary().head)
+ 	p.Clip(gutter, 0, func() {
 +		if ct.GutterBackground.A > 0 {
 +			p.Fill(gutter, ct.GutterBackground, 0)
 +		}
+ 		numRight := r.X + ed.gutterW - 4 - v.charWidth*0.5
+ 		if ed.o.folding && ed.o.decor == nil {
+ 			numRight -= lh * 0.8
+@@ -785,6 +792,12 @@ func (ed *editor) paintGutter(p *ui.Painter, r ui.Rect, f *frame) {
+ 				if ed.o.lineNumbers == LineNumbersRelative && line != cur {
+ 					n = max(line-cur, cur-line)
+ 				}
++				if ed.o.lineNumber != nil {
++					n = ed.o.lineNumber(line)
++					if n <= 0 {
++						n = -1
++					}
++				}
+ 				if n >= 0 {
+ 					s := strconv.Itoa(n)
+ 					lay := v.shaped.get(s, v.style)
+diff --git a/ui/editor/state.go b/ui/editor/state.go
+index 404e310..dd63579 100644
+--- a/ui/editor/state.go
++++ b/ui/editor/state.go
+@@ -37,6 +37,10 @@ type State struct {
+ 	// LineNumbers shows the numbers of lines in the gutter, absolute by
+ 	// default.
+ 	LineNumbers LineNumbers
++	// LineNumber maps a zero-based buffer line to its displayed number.
++	// Zero or negative hides its label. Nil uses the normal numbering.
++	// It changes only presentation, not offsets, navigation or copied text.
++	LineNumber func(line int) int
+ 	// ReadOnly makes the text selectable and copyable, not editable.
+ 	ReadOnly bool
+ 	// Whitespace says where spaces and tabs show as dots and arrows:
+@@ -146,6 +150,13 @@ type State struct {
+ 	// where they are as the text is edited: compute them again when the
+ 	// buffer's Version changes.
+ 	TextBackgrounds []TextBackground
++	// DividerLines shows lines exactly matching these strings as rules,
++	// without glyphs. They occupy one row, do not wrap, and pointer/keyboard
++	// navigation skips their text. Buffer offsets, selection, copy, find
++	// and undo still refer to the original text; a selected or found
++	// divider is highlighted across its row. This is presentation only:
++	// use a Buffer edit policy if these lines must not be edited.
++	DividerLines []string
+ 	// OnInput sees each input event before the editor, as keys for a
+ 	// mode of the app's such as Vim's: returning true takes it, and the
+ 	// editor leaves it. Text typed at the carets comes as InputText;
+@@ -262,6 +273,7 @@ func (st *State) options() options {
+ 		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
+ 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, gutterMarks: st.GutterMarks,
+ 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
++		dividerLines: st.DividerLines, lineNumber: st.LineNumber,
+ 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
+ 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
+ 		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: 3,
+diff --git a/ui/editor/theme.go b/ui/editor/theme.go
+index 8de4437..7f68bb8 100644
+--- a/ui/editor/theme.go
++++ b/ui/editor/theme.go
+@@ -11,6 +11,9 @@ import (
+ type Theme struct {
+ 	Background ui.Color
+ 	Text       ui.Color
++	// GutterBackground overrides the backdrop behind line numbers.
++	// Zero leaves the editor Background visible, as before.
++	GutterBackground ui.Color
+ 	// LineNumber colors the numbers of the gutter, ActiveLineNumber those
+ 	// of the lines with a caret.
+ 	LineNumber       ui.Color
+diff --git a/ui/editor/view.go b/ui/editor/view.go
+index 8c056b9..e8f9dbc 100644
+--- a/ui/editor/view.go
++++ b/ui/editor/view.go
+@@ -52,7 +52,8 @@ type view struct {
+ 	heights heights
+ 	// inlays are texts shown in lines that are not part of them, sorted
+ 	// by offset.
+-	inlays []inlay
++	inlays   []inlay
++	dividers []string
+ 	// repls are the ranges of the text shown as something else, sorted
+ 	// and apart (State.SetReplacements), and replScratch the slice the
+ 	// next are kept in. replHidden are the lines they hide, while
+@@ -130,6 +131,7 @@ type lineLayout struct {
+ 	// line its style's (styledView), whose metrics its rows have.
+ 	owner                      *view
+ 	rowHeight, ascent, descent float32
++	divider                    bool // an opaque rule in place of the line's glyphs
+ }
+ 
+ // dispSeg maps a run of the displayed text to the line's: text, a tab
+@@ -578,7 +580,7 @@ func (v *view) followHighlighter() Highlighter {
+ // line returns line n laid out.
+ func (v *view) line(n int) *lineLayout {
+ 	// A styled line, as its style's view lays it out.
+-	if s := v.lineStyle(n); s != nil {
++	if s := v.lineStyle(n); s != nil && !v.isDivider(n) {
+ 		child := v.styledView(s.LineStyle)
+ 		l := child.line(n)
+ 		if child.approx {
+@@ -598,7 +600,7 @@ func (v *view) line(n int) *lineLayout {
+ 			// A guess: the highlighter may know better now. The layout
+ 			// depends on the tokens only through their faces.
+ 			l.toks, l.exact = v.tokens(n, l.text, l.toks[:0])
+-			if v.styled {
++			if v.styled && !l.divider {
+ 				v.faceScratch = v.facesOf(l, v.faceScratch[:0])
+ 				if !slices.Equal(v.faceScratch, l.faces) {
+ 					delete(v.lines.m, n)
+@@ -612,13 +614,16 @@ func (v *view) line(n int) *lineLayout {
+ 	l.start = v.text.LineStart(n)
+ 	l.text = v.text.Slice(l.start, v.text.LineEnd(n))
+ 	l.toks, l.exact = v.tokens(n, l.text, nil)
+-	v.display(l)
+-	v.ellipsizeTrailing(l)
+-	if len(l.reps) > 0 {
+-		// The view's own, which the next replacements are kept in.
+-		l.reps = slices.Clone(l.reps)
++	l.divider = v.isDivider(n)
++	if !l.divider {
++		v.display(l)
++		v.ellipsizeTrailing(l)
++		if len(l.reps) > 0 {
++			// The view's own, which the next replacements are kept in.
++			l.reps = slices.Clone(l.reps)
++		}
+ 	}
+-	if v.styled || len(l.reps) > 0 {
++	if !l.divider && (v.styled || len(l.reps) > 0) {
+ 		v.faceScratch = v.facesOf(l, v.faceScratch[:0])
+ 		if len(v.faceScratch) > 0 {
+ 			l.faces = slices.Clone(v.faceScratch)
+@@ -893,6 +898,9 @@ func (v *view) inlaysIn(a, b int) []inlay {
+ // offset at an inlay after it, and one inside a replacement after what it
+ // shows, else before.
+ func (l *lineLayout) toDisp(col int, after bool) int {
++	if l.divider {
++		return 0
++	}
+ 	if l.segs == nil {
+ 		return col
+ 	}
+@@ -944,6 +952,9 @@ func segLen(l *lineLayout, i int) int {
+ // fromDisp maps a displayed byte to the byte of the line, the nearest
+ // edge for a byte inside a tab or an inlay.
+ func (l *lineLayout) fromDisp(d int) int {
++	if l.divider {
++		return len(l.text)
++	}
+ 	if l.segs == nil {
+ 		return min(d, len(l.text))
+ 	}

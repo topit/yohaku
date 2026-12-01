@@ -1,14 +1,16 @@
+diff --git a/ui/editor/buffer.go b/ui/editor/buffer.go
+index 81f2960..654585b 100644
 --- a/ui/editor/buffer.go
 +++ b/ui/editor/buffer.go
-@@ -49,6 +49,7 @@
- 	lastEdit time.Time
- 	crlf     bool // the text's line endings are \r\n
- 	syntax   *syntaxState
-+	policy   func(Snapshot, []Edit) bool
+@@ -54,6 +54,7 @@ type Buffer struct {
+ 	// ends are the line endings of text, and savedEnds of saved.
+ 	ends, savedEnds lineEnds
+ 	syntax          *syntaxState
++	policy          func(Snapshot, []Edit) bool
  	// restarts are the lines that start in state 0 in the default
  	// highlighter, the first lines of a patch's hunks (setRestarts),
- 	// which each version moves (record); restartsText is the text they
-@@ -286,6 +287,27 @@
+ 	// which each version moves (record) into a new slice, as snapshots
+@@ -317,6 +318,27 @@ func (b *Buffer) Edit(edits ...Edit) {
  	b.edit(edits, editOther, nil, nil)
  }
  
@@ -36,7 +38,25 @@
  // Transact groups the edits fn makes, through Edit and the editors
  // showing the buffer, into one step of undo.
  func (b *Buffer) Transact(fn func()) {
-@@ -376,10 +398,10 @@
+@@ -410,7 +432,7 @@ func (b *Buffer) applyStep(edits [][]Edit, ends [][]string) ([][]Edit, [][]strin
+ 		if i < len(ends) {
+ 			codes = ends[i]
+ 		}
+-		text, newEnds, changes, kept := b.replace(edits[i], codes)
++		text, newEnds, changes, kept := b.replace(edits[i], codes, nil)
+ 		if changes == nil {
+ 			continue
+ 		}
+@@ -459,7 +481,7 @@ func inverse(before rope.Text, ends lineEnds, changes []change, kept []byte) ([]
+ func (b *Buffer) EditRemote(edits ...Edit) {
+ 	b.mu.Lock()
+ 	defer b.mu.Unlock()
+-	text, ends, changes, _ := b.replace(edits, nil)
++	text, ends, changes, _ := b.replace(edits, nil, nil)
+ 	if changes == nil {
+ 		return
+ 	}
+@@ -483,18 +505,26 @@ func (b *Buffer) EditRemote(edits ...Edit) {
  }
  
  // edit applies edits as a transaction, or into the open one; b.mu is
@@ -44,38 +64,31 @@
 -func (b *Buffer) edit(edits []Edit, kind editKind, owner, selBefore any) []change {
 +// held. It returns the changes and whether the batch was accepted.
 +func (b *Buffer) edit(edits []Edit, kind editKind, owner, selBefore any) ([]change, bool) {
- 	if len(edits) == 0 {
--		return nil
-+		return nil, true
- 	}
- 	if !slices.IsSortedFunc(edits, func(x, y Edit) int { return x.Start - y.Start }) {
- 		edits = slices.Clone(edits)
-@@ -397,6 +419,7 @@
- 	before := b.text
- 	text := before
- 	changes := make([]change, 0, len(edits))
+ 	return b.editEnds(edits, nil, kind, owner, selBefore)
+ }
+ 
+ // editEnds is edit, with the line ending codes of the edits' breaks as
+ // replace takes them, nil for those lineEnds.made gives.
+-func (b *Buffer) editEnds(edits []Edit, codes []string, kind editKind, owner, selBefore any) []change {
++func (b *Buffer) editEnds(edits []Edit, codes []string, kind editKind, owner, selBefore any) ([]change, bool) {
+ 	before, beforeEnds := b.text, b.ends
+-	text, ends, changes, kept := b.replace(edits, codes)
++	var editsForPolicy *[]Edit
 +	var normalized []Edit
- 	delta, lineDelta, last := 0, 0, 0
- 	for _, e := range edits {
- 		start := max(last, min(e.Start, before.Len()))
-@@ -419,9 +442,15 @@
- 		delta += len(e.Text) - (end - start)
- 		lineDelta += (c.newEndLine - c.newLine) - (c.oldEndLine - c.oldLine)
- 		changes = append(changes, c)
-+		if b.policy != nil {
-+			normalized = append(normalized, Edit{Start: start, End: end, Text: e.Text})
-+		}
- 	}
- 	if len(changes) == 0 {
++	if b.policy != nil {
++		editsForPolicy = &normalized
++	}
++	text, ends, changes, kept := b.replace(edits, codes, editsForPolicy)
+ 	if changes == nil {
 -		return nil
 +		return nil, true
 +	}
-+	if b.policy != nil && !b.policy(Snapshot{before, b.version, b.crlf}, normalized) {
++	if b.policy != nil && !b.policy(b.snapshotLocked(), normalized) {
 +		return nil, false
  	}
- 	b.text = text
+ 	b.text, b.ends = text, ends
  	b.record(changes)
-@@ -449,7 +478,7 @@
+@@ -520,7 +550,7 @@ func (b *Buffer) editEnds(edits []Edit, codes []string, kind editKind, owner, se
  		}
  	}
  	b.lastEdit = now
@@ -83,87 +96,62 @@
 +	return changes, true
  }
  
- // endGroup ends the group of typing, so that the next edit makes a step
+ // replace returns the text edits make of the buffer's, its line endings
+@@ -534,7 +564,7 @@ func (b *Buffer) editEnds(edits []Edit, codes []string, kind editKind, owner, se
+ // kept, nil when none, is for each change the code the break after it had
+ // when the edits changed it (fixCR, or codes' one more), else 0: what
+ // inverse puts back.
+-func (b *Buffer) replace(edits []Edit, codes []string) (_ rope.Text, _ lineEnds, _ []change, kept []byte) {
++func (b *Buffer) replace(edits []Edit, codes []string, normalized *[]Edit) (_ rope.Text, _ lineEnds, _ []change, kept []byte) {
+ 	if len(edits) == 0 {
+ 		return b.text, b.ends, nil, nil
+ 	}
+@@ -602,6 +632,9 @@ func (b *Buffer) replace(edits []Edit, codes []string) (_ rope.Text, _ lineEnds,
+ 		delta += len(e.Text) - (end - start)
+ 		lineDelta += (c.newEndLine - c.newLine) - (c.oldEndLine - c.oldLine)
+ 		changes = append(changes, c)
++		if normalized != nil {
++			*normalized = append(*normalized, Edit{Start: start, End: end, Text: e.Text})
++		}
+ 	}
+ 	if len(changes) == 0 {
+ 		return before, beforeEnds, nil, nil
+diff --git a/ui/editor/edit.go b/ui/editor/edit.go
+index e5982ad..6ec1401 100644
 --- a/ui/editor/edit.go
 +++ b/ui/editor/edit.go
-@@ -27,12 +27,15 @@
+@@ -37,16 +37,19 @@ func (ed *editor) applyEnds(edits []Edit, ends func(lineEnds) []string, kind edi
  		ed.stale = true
  		return false
  	}
-+	changes, accepted := b.edit(edits, kind, ed, before)
-+	made := b.version
-+	b.mu.Unlock()
+-	if ed.snippet != nil && !ed.snippet.accepts(edits) {
+-		ed.snippet = nil
+-	}
+ 	var codes []string
+ 	if ends != nil {
+ 		codes = ends(b.ends)
+ 	}
+-	changes := b.editEnds(edits, codes, kind, ed, before)
++	changes, accepted := b.editEnds(edits, codes, kind, ed, before)
+ 	made, madeText := b.version, b.text
+ 	b.mu.Unlock()
 +	if !accepted {
 +		return false
 +	}
- 	if ed.snippet != nil && !ed.snippet.accepts(edits) {
- 		ed.snippet = nil
- 	}
--	changes := b.edit(edits, kind, ed, before)
--	made := b.version
--	b.mu.Unlock()
++	if ed.snippet != nil && !ed.snippet.accepts(edits) {
++		ed.snippet = nil
++	}
  	if changes == nil {
  		// The edits change nothing, as pasting the text selected over
  		// it: the selections still go where the edits put them, as the
---- a/ui/editor/input.go
-+++ b/ui/editor/input.go
-@@ -677,8 +677,10 @@
- 		return
- 	}
- 	ts := ed.targets(r)
-+	if !ed.replaceRanges(ts, s, editCompose, -1, -1) {
-+		return
-+	}
- 	ed.markedActive, ed.marked = false, nil
--	ed.replaceRanges(ts, s, editCompose, -1, -1)
- 	if b := ed.buf(); b != nil {
- 		b.endGroup()
- 	}
-@@ -697,7 +699,9 @@
- 	ts := ed.targets(r)
- 	// Selected counts UTF-16 units of s.
- 	sa, sz := utf16ByteOffset(s, selected.Start), utf16ByteOffset(s, selected.End)
--	ed.replaceRanges(ts, s, editCompose, sa, sz)
-+	if !ed.replaceRanges(ts, s, editCompose, sa, sz) {
-+		return
-+	}
- 	ed.markedActive = s != ""
- 	ed.marked = ed.marked[:0]
- 	switch {
-@@ -719,7 +723,7 @@
- 
- // replaceRanges replaces each range with s, selecting sa to sz of it, or
- // putting the caret after it.
--func (ed *editor) replaceRanges(ts []ui.TextInputRange, s string, kind editKind, sa, sz int) {
-+func (ed *editor) replaceRanges(ts []ui.TextInputRange, s string, kind editKind, sa, sz int) bool {
- 	edits := make([]Edit, len(ts))
- 	for i, t := range ts {
- 		edits[i] = Edit{Start: t.Start, End: t.End, Text: s}
-@@ -727,7 +731,7 @@
- 	single := len(ts) == 1 && len(ed.sels) > 1
- 	sels := slices.Clone(ed.sels)
- 	newest := ed.primary().id
--	ok := ed.apply(edits, kind, func(move func(int, bias) int) []sel {
-+	return ed.apply(edits, kind, func(move func(int, bias) int) []sel {
- 		if single {
- 			// One range the input method named: the newest caret goes in
- 			// it, where the input method says, the others move with the
-@@ -763,9 +767,6 @@
- 		}
- 		return out
- 	})
--	if !ok && s == "" {
--		return
--	}
- }
- 
- func (ed *editor) UnmarkText() {
+diff --git a/ui/editor/find.go b/ui/editor/find.go
+index d958fd5..356adcc 100644
 --- a/ui/editor/find.go
 +++ b/ui/editor/find.go
-@@ -312,10 +312,12 @@
+@@ -313,10 +313,12 @@ func (f *finder) replaceOne(ed *editor) {
  	for i, m := range f.matches {
  		if m.start == p.start() && m.end == p.end() {
- 			with := f.replacement(text, i)
+ 			with := lf(f.replacement(text, i))
 -			ed.apply([]Edit{{Start: m.start, End: m.end, Text: with}}, editOther, func(move func(int, bias) int) []sel {
 +			if !ed.apply([]Edit{{Start: m.start, End: m.end, Text: with}}, editOther, func(move func(int, bias) int) []sel {
  				at := move(m.start, biasLeft) + len(with)
@@ -175,7 +163,67 @@
  			f.search(ed)
  			f.current = i
  			f.step(ed, 1)
---- a/ui/editor/policy_test.go
+diff --git a/ui/editor/input.go b/ui/editor/input.go
+index 9ae8a61..9c3ebba 100644
+--- a/ui/editor/input.go
++++ b/ui/editor/input.go
+@@ -727,9 +727,11 @@ func (ed *editor) replaceText(r *ui.TextInputRange, s string) {
+ 		return
+ 	}
+ 	ts := ed.targets(r)
+-	ed.markedActive, ed.marked = false, nil
+ 	s = lf(s)
+-	ed.replaceRanges(ts, s, editCompose, -1, -1)
++	if !ed.replaceRanges(ts, s, editCompose, -1, -1) {
++		return
++	}
++	ed.markedActive, ed.marked = false, nil
+ 	if b := ed.buf(); b != nil {
+ 		b.endGroup()
+ 	}
+@@ -748,7 +750,9 @@ func (ed *editor) setMarkedText(r *ui.TextInputRange, s string, selected ui.Text
+ 	ts := ed.targets(r)
+ 	// Selected counts UTF-16 units of s.
+ 	sa, sz := utf16ByteOffset(s, selected.Start), utf16ByteOffset(s, selected.End)
+-	ed.replaceRanges(ts, s, editCompose, sa, sz)
++	if !ed.replaceRanges(ts, s, editCompose, sa, sz) {
++		return
++	}
+ 	ed.markedActive = s != ""
+ 	ed.marked = ed.marked[:0]
+ 	switch {
+@@ -770,7 +774,7 @@ func utf16ByteOffset(s string, u int) int {
+ 
+ // replaceRanges replaces each range with s, selecting sa to sz of it, or
+ // putting the caret after it.
+-func (ed *editor) replaceRanges(ts []ui.TextInputRange, s string, kind editKind, sa, sz int) {
++func (ed *editor) replaceRanges(ts []ui.TextInputRange, s string, kind editKind, sa, sz int) bool {
+ 	edits := make([]Edit, len(ts))
+ 	for i, t := range ts {
+ 		edits[i] = Edit{Start: t.Start, End: t.End, Text: s}
+@@ -778,7 +782,7 @@ func (ed *editor) replaceRanges(ts []ui.TextInputRange, s string, kind editKind,
+ 	single := len(ts) == 1 && len(ed.sels) > 1
+ 	sels := slices.Clone(ed.sels)
+ 	newest := ed.primary().id
+-	ok := ed.apply(edits, kind, func(move func(int, bias) int) []sel {
++	return ed.apply(edits, kind, func(move func(int, bias) int) []sel {
+ 		if single {
+ 			// One range the input method named: the newest caret goes in
+ 			// it, where the input method says, the others move with the
+@@ -814,9 +818,6 @@ func (ed *editor) replaceRanges(ts []ui.TextInputRange, s string, kind editKind,
+ 		}
+ 		return out
+ 	})
+-	if !ok && s == "" {
+-		return
+-	}
+ }
+ 
+ func (ed *editor) UnmarkText() {
+diff --git a/ui/editor/policy_test.go b/ui/editor/policy_test.go
+new file mode 100644
+index 0000000..82be7bc
+--- /dev/null
 +++ b/ui/editor/policy_test.go
 @@ -0,0 +1,109 @@
 +package editor

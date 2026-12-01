@@ -1,54 +1,30 @@
---- a/ui/richtext/view.go
-+++ b/ui/richtext/view.go
-@@ -16,6 +16,16 @@
- 
- // EditorOptions configure an Editor.
- type EditorOptions struct {
-+	// OnPaste may handle a paste, including Paste and Match Style. Returning
-+	// true skips the default insertion. It may edit the Document as one undo
-+	// step; a rejected paste must leave it unchanged.
-+	OnPaste func(matchStyle bool) bool
-+	// OnCopy writes a selected Text instead of the default representations.
-+	// False reports failure: Cut must not delete the selection.
-+	OnCopy func(Text) bool
-+	// ScrollY retains the scroll offset outside the view, including while
-+	// switching documents. The view clamps it to the laid-out viewport.
-+	ScrollY *float64
- 	// Label names the editor to assistive technology; "Rich text" when
- 	// empty.
- 	Label string
-@@ -201,6 +211,7 @@
- 	t := c.Theme()
- 	e := ui.Box(c).Focusable().Clip()
- 	v := ui.Local(e, "richtext", func() view { return view{cursor: ui.CursorText} })
-+	fresh := v.doc != doc
- 	if v.doc != doc {
- 		*v = view{doc: doc, reveal: true}
- 		doc.lock()
-@@ -216,6 +227,10 @@
- 	v.services = c.Services()
- 	v.setLook(t, styled)
- 	v.sync()
-+	if y := v.opts.ScrollY; y != nil && (fresh || *y != v.scroll) {
-+		v.setScroll(max(0, *y))
-+		v.reveal = false
-+	}
- 	v.inView = e.Hovered()
- 	focused := e.Focused()
- 	if focused != v.focused {
-@@ -748,6 +763,9 @@
- // there.
- func (v *view) setScroll(y float64) {
- 	v.scroll = y
-+	if v.opts.ScrollY != nil {
-+		*v.opts.ScrollY = y
-+	}
- 	v.anchor = v.hs.at(y)
- 	v.anchorOff = y - v.hs.top(v.anchor)
- }
+diff --git a/internal/darwin/surface_drag.go b/internal/darwin/surface_drag.go
+index 101c900..aead021 100644
+--- a/internal/darwin/surface_drag.go
++++ b/internal/darwin/surface_drag.go
+@@ -100,6 +100,8 @@ func macType(f transfer.Format) string {
+ 		return utHTML
+ 	case transfer.PNG:
+ 		return utPNG
++	case "application/rtfd":
++		return "com.apple.flat-rtfd"
+ 	case transfer.FileList:
+ 		return "public.file-url"
+ 	case transfer.URIList:
+@@ -131,6 +133,8 @@ func macFormat(t string) transfer.Format {
+ 		return transfer.HTML
+ 	case utPNG:
+ 		return transfer.PNG
++	case "com.apple.flat-rtfd":
++		return "application/rtfd"
+ 	case "public.file-url":
+ 		return transfer.FileList
+ 	case "public.url", "dev.mygo.uri-list":
+diff --git a/ui/richtext/clipboard.go b/ui/richtext/clipboard.go
+index 1d44ead..9c4686f 100644
 --- a/ui/richtext/clipboard.go
 +++ b/ui/richtext/clipboard.go
-@@ -194,18 +194,30 @@
+@@ -194,18 +194,30 @@ func clipboardData(t Text) transfer.Data {
  }
  
  // copySelection puts the selection on the clipboard.
@@ -81,9 +57,11 @@
  	var t Text
  	ok := false
  	if !matchStyle {
+diff --git a/ui/richtext/input.go b/ui/richtext/input.go
+index 452ad01..5447949 100644
 --- a/ui/richtext/input.go
 +++ b/ui/richtext/input.go
-@@ -488,8 +488,9 @@
+@@ -534,8 +534,9 @@ func (v *view) editCommand(name string) bool {
  		return true
  	case "cut":
  		if a != z && !v.opts.ReadOnly {
@@ -95,6 +73,9 @@
  		}
  		return true
  	case "paste", "pasteAndMatchStyle":
+diff --git a/ui/richtext/transfer_policy_test.go b/ui/richtext/transfer_policy_test.go
+new file mode 100644
+index 0000000..44f8df8
 --- /dev/null
 +++ b/ui/richtext/transfer_policy_test.go
 @@ -0,0 +1,44 @@
@@ -142,23 +123,53 @@
 +		t.Fatal("delegate paste broke undo")
 +	}
 +}
---- a/internal/darwin/surface_drag.go
-+++ b/internal/darwin/surface_drag.go
-@@ -100,6 +100,8 @@
- 		return utHTML
- 	case transfer.PNG:
- 		return utPNG
-+	case "application/rtfd":
-+		return "com.apple.flat-rtfd"
- 	case transfer.FileList:
- 		return "public.file-url"
- 	case transfer.URIList:
-@@ -131,6 +133,8 @@
- 		return transfer.HTML
- 	case utPNG:
- 		return transfer.PNG
-+	case "com.apple.flat-rtfd":
-+		return "application/rtfd"
- 	case "public.file-url":
- 		return transfer.FileList
- 	case "public.url", "dev.mygo.uri-list":
+diff --git a/ui/richtext/view.go b/ui/richtext/view.go
+index 721a2f7..af038f2 100644
+--- a/ui/richtext/view.go
++++ b/ui/richtext/view.go
+@@ -16,6 +16,16 @@ import (
+ 
+ // EditorOptions configure an Editor.
+ type EditorOptions struct {
++	// OnPaste may handle a paste, including Paste and Match Style. Returning
++	// true skips the default insertion. It may edit the Document as one undo
++	// step; a rejected paste must leave it unchanged.
++	OnPaste func(matchStyle bool) bool
++	// OnCopy writes a selected Text instead of the default representations.
++	// False reports failure: Cut must not delete the selection.
++	OnCopy func(Text) bool
++	// ScrollY retains the scroll offset outside the view, including while
++	// switching documents. The view clamps it to the laid-out viewport.
++	ScrollY *float64
+ 	// Label names the editor to assistive technology; "Rich text" when
+ 	// empty.
+ 	Label string
+@@ -265,6 +275,7 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
+ 	t := c.Theme()
+ 	e := ui.Box(c).Focusable().Clip()
+ 	v := ui.Local(e, "richtext", func() view { return view{cursor: ui.CursorText} })
++	fresh := v.doc != doc
+ 	if v.doc != doc {
+ 		*v = view{doc: doc, reveal: true}
+ 		doc.lock()
+@@ -288,6 +299,10 @@ func build(c *ui.Context, doc *Document, options []EditorOptions, styled bool) u
+ 	v.services = c.Services()
+ 	v.setLook(t, styled)
+ 	v.sync()
++	if y := v.opts.ScrollY; y != nil && (fresh || *y != v.scroll) {
++		v.setScroll(max(0, *y))
++		v.reveal = false
++	}
+ 	v.inView = e.Hovered()
+ 	focused := e.Focused()
+ 	if focused != v.focused {
+@@ -965,6 +980,9 @@ func (v *view) lineEdges(i int) (int, int) {
+ // there.
+ func (v *view) setScroll(y float64) {
+ 	v.scroll = y
++	if v.opts.ScrollY != nil {
++		*v.opts.ScrollY = y
++	}
+ 	v.anchor = v.hs.at(y)
+ 	v.anchorOff = y - v.hs.top(v.anchor)
+ 	v.anchorText = false

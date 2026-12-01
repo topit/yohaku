@@ -3,6 +3,7 @@ package desktop_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -177,7 +178,11 @@ func TestBindingsRecordConflictSaveRestoreAndScope(t *testing.T) {
 	click(t, tt, "Shortcut block.add")
 	tt.Frame()
 	tt.Key(ui.Cmd, ui.KeyC)
-	if !tt.HasText("Reserved editing or system shortcut: ⌘C") {
+	reserved := "Ctrl+C"
+	if runtime.GOOS == "darwin" {
+		reserved = "⌘C"
+	}
+	if !tt.HasText("Reserved editing or system shortcut: " + reserved) {
 		t.Fatal("reserved editing accepted", tt.Texts())
 	}
 	click(t, tt, "Clear block.add")
@@ -206,7 +211,11 @@ func TestBindingSaveFailureKeepsDraft(t *testing.T) {
 	}
 	click(t, tt, "Save settings")
 	tt.Frame()
-	if !tt.HasText("⌘⇧N") || len(a.Book.Open) != 1 {
+	draft := "Ctrl+Shift+N"
+	if runtime.GOOS == "darwin" {
+		draft = "⌘⇧N"
+	}
+	if !tt.HasText(draft) || len(a.Book.Open) != 1 {
 		t.Fatal("draft lost on save failure", tt.Texts())
 	}
 	if err := os.Remove(filepath.Join(dir, "preferences.json")); err != nil {

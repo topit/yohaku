@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -23,8 +24,17 @@ func (a *App) openDefaultHeynoteImport(automatic bool) {
 	if a.heynote.open || automatic && a.Book.HeynoteImportHandled {
 		return
 	}
-	home, err := os.UserHomeDir()
-	path := filepath.Join(home, "Library", "Application Support", "Heynote", "notes")
+	var path string
+	var err error
+	if runtime.GOOS == "windows" {
+		var config string
+		config, err = os.UserConfigDir()
+		path = filepath.Join(config, "Heynote", "notes")
+	} else {
+		var home string
+		home, err = os.UserHomeDir()
+		path = filepath.Join(home, "Library", "Application Support", "Heynote", "notes")
+	}
 	if err == nil {
 		var info os.FileInfo
 		info, err = os.Stat(path)

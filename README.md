@@ -21,9 +21,9 @@ to share. No browser engine, project tree or terminal—just tabs and a quiet ed
 
 The name comes from the Japanese **余白 / よはく**: the space left on a page.
 
-> **Early-stage, macOS-first.** Native macOS workflows have been tested; Linux and
-> Windows desktop behavior has not. Release downloads are ad-hoc signed, not
-> Developer ID signed or notarized. Back up important notes before upgrading.
+> **Early-stage, macOS-first.** Native macOS workflows have been tested; Windows
+> desktop acceptance is pending. macOS apps are ad-hoc signed, not Developer ID
+> signed or notarized. Windows previews are unsigned. Back up important notes before upgrading.
 
 ![Yohaku with text, code and inline Math results](assets/screenshots/yohaku-light.png)
 
@@ -59,9 +59,10 @@ There are no split panes, file trees, terminals, SSH sessions or Git panels.
 
 ## Install on macOS
 
-Download a ZIP from [Releases](https://github.com/topit/yohaku/releases):
+Download a DMG from [Releases](https://github.com/topit/yohaku/releases):
 choose **arm64** for Apple Silicon or **amd64** for Intel. Quit an older Yohaku
-with `⌘Q`, unzip the archive and move `Yohaku.app` into Applications.
+with `⌘Q`, open the DMG and drag `Yohaku.app` onto Applications. If you prefer
+the ZIP, extract it and move `Yohaku.app` into Applications yourself.
 
 Builds are ad-hoc signed but **not notarized**. macOS may block the first launch;
 after verifying the download's origin, use **System Settings → Privacy & Security
@@ -72,10 +73,28 @@ The red window button saves and hides the editor; click its Dock icon to return.
 Use `⌘Q` or Dock → **Quit** to exit completely. Closing a tab archives that note;
 it does not delete it. [Data and recovery](#your-data-and-recovery) explains backups.
 
+## Try the Windows preview
+
+Choose `windows-amd64-setup.exe` for x64 PCs or `windows-arm64-setup.exe` for
+Windows on Arm. Verify the SHA-256 checksum, close any running Yohaku and run
+Setup. It installs for your user and adds a Start menu shortcut. Uninstall from
+Settings → Apps → Installed apps; your notes and settings are kept. The portable
+ZIP is still available: extract it and run `Yohaku/Yohaku.exe` instead.
+
+Windows previews are **unsigned** and SmartScreen may warn or block them. Verify
+the source and checksum first; do not disable system protections. Yohaku does
+not need WebView2. Native Windows desktop acceptance is still pending.
+
+On Windows use **Ctrl** instead of **⌘** and **Alt** instead of **⌥**. The window's
+close button saves and closes the window rather than hiding it in the Dock.
+Notes live under `%APPDATA%\Yohaku`. The default Heynote import looks in
+`%APPDATA%\Heynote\notes` when requested; select **Import Heynote library…** for a
+custom location. The macOS-specific RTFD clipboard format is not available on Windows.
+
 ## Run from source
 
 Run these commands from the repository root. Use **Go 1.27.3**, Python 3 and `patch`;
-bootstrap downloads MyGo v0.8.3 and applies the repository's local patches.
+bootstrap downloads MyGo v0.10.0 and applies the repository's local patches.
 
 ```sh
 sh scripts/bootstrap.sh
@@ -91,6 +110,17 @@ open build/Yohaku.app
 
 The bundle does not require Go, Python, Node.js or a browser at runtime. The script
 does not install, sign, notarize or upload it. There is no automatic updater.
+
+On macOS, `sh scripts/package-macos.sh` builds the ad-hoc signed app's DMG and
+ZIP in `dist/`. Set `GOARCH=arm64` or `GOARCH=amd64` to target the other architecture.
+
+On Linux or macOS, build Windows ZIPs and Setup packages in `dist/` with NSIS
+(`makensis` 3.08 or newer); omit `--setup` to build only the ZIPs:
+
+```sh
+sh scripts/build-windows.sh amd64 --setup
+sh scripts/build-windows.sh arm64 --setup
+```
 
 On macOS, the red window button saves and hides the window without quitting.
 Click the Dock icon to restore it, including its undo history and reading position.
@@ -393,18 +423,21 @@ Linux software UI tests need GTK 3, Fontconfig, DejaVu and Noto CJK fonts; see
 [the CI workflow](.github/workflows/build.yml) for the exact Ubuntu packages.
 Native macOS UI and IME checks still require a Mac; software UI tests are not a
 substitute. CI runs race tests and production vet on Linux and both macOS
-architectures, builds ad-hoc-signed ZIPs, and publishes a preview only for a `v*`
-tag matching [`VERSION`](VERSION), after every matrix job succeeds.
+architectures, and packages macOS DMGs, Windows Setup EXEs, and portable ZIPs.
+It publishes a preview with `SHA256SUMS` only for a `v*` tag matching
+[`VERSION`](VERSION), after every matrix job succeeds.
 
 ### Local MyGo patches
 
 `go.mod` explicitly replaces MyGo with the disposable `.deps/mygo` copy. Bootstrap
-applies the six patches in [`patches/`](patches): transaction rejection and IME
+applies five retained patches in [`patches/`](patches): transaction rejection and IME
 consistency, block-divider rendering/line numbers, rich clipboard/scroll support,
-cursor placement before inline Math results, shaped hit targets, and display-only
-result spacing (omitted when a line cannot fit without wrapping). The shared
-module cache is not modified. Framework upgrades require reviewing and retesting
-these patches.
+shaped hit targets, and display-only result spacing (omitted when a line cannot
+fit without wrapping). MyGo's `Inlay.Trailing` now keeps the caret before Math
+results without the old cursor patch. Separate patches keep caret marks clear
+of the Windows scrollbar thumb and preserve per-block comment shortcuts and
+macOS Option-Shift input handling. The shared module cache is not modified.
+Framework upgrades require reviewing and retesting these patches.
 
 One block note uses one Buffer, not an editor per block. Ordinary edits that damage
 a boundary are **rejected as a whole**, including multi-cursor edits and Replace

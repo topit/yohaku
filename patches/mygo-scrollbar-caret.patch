@@ -1,0 +1,65 @@
+diff --git a/ui/editor/editor.go b/ui/editor/editor.go
+index cd279f7..b6c255e 100644
+--- a/ui/editor/editor.go
++++ b/ui/editor/editor.go
+@@ -74,6 +74,7 @@ type options struct {
+ 	// NoScrollbars). scrollbar is how the bars look (Scrollbar).
+ 	keepScrollbars, hideScrollbars bool
+ 	scrollbar                      ui.ScrollbarStyle
++	separateScrollbarCarets        bool
+ 	// minDigits is how many digits the gutter has room for at least.
+ 	minDigits int
+ 	// sharedScroll scrolls the sides of a split diff together.
+@@ -288,6 +289,11 @@ func (ed *editor) init(buf *Buffer, o options, t *ui.Theme) {
+ 		style.TrackWidth = scrollbarWidth
+ 	}
+ 	ed.barStyle = style.Resolve(t)
++	if o.separateScrollbarCarets {
++		// Leave 3 DIPs for the mark and at least 1 DIP between it and
++		// the centered thumb even when the thumb grows during a drag.
++		ed.barStyle.TrackWidth = max(ed.barStyle.TrackWidth, ed.barStyle.ThumbWidth+12)
++	}
+ 	if o.hideScrollbars {
+ 		// Bars taken away while a thumb is dragged let it go, rather than
+ 		// scroll on under the pointer (NoScrollbars).
+diff --git a/ui/editor/paint.go b/ui/editor/paint.go
+index 5b1d1eb..cb3a587 100644
+--- a/ui/editor/paint.go
++++ b/ui/editor/paint.go
+@@ -987,8 +987,12 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect, f *frame) {
+ 		}
+ 		// Carets.
+ 		if len(ed.sels) <= 100 {
++			markWidth := width
++			if ed.o.separateScrollbarCarets {
++				markWidth = 3
++			}
+ 			for _, s := range ed.sels {
+-				mark(h.top(v.text.LineOf(s.head)), 2, 0, width, ct.Text.Alpha(0.5))
++				mark(h.top(v.text.LineOf(s.head)), 2, 0, markWidth, ct.Text.Alpha(0.5))
+ 			}
+ 		}
+ 		p.ScrollbarThumb(bar, ui.ScrollbarState{
+diff --git a/ui/editor/state.go b/ui/editor/state.go
+index dd63579..6df2cd8 100644
+--- a/ui/editor/state.go
++++ b/ui/editor/state.go
+@@ -89,6 +89,8 @@ type State struct {
+ 	// fields follow the theme's; its TrackWidth, 0, is 10 DIPs unless the
+ 	// theme's style sets one, as the editor's bar has always been.
+ 	Scrollbar ui.ScrollbarStyle
++	// SeparateScrollbarCarets places caret marks alongside the vertical thumb.
++	SeparateScrollbarCarets bool
+ 	// Placeholder shows while the buffer is empty.
+ 	Placeholder string
+ 	// Label names the editor for assistive technology.
+@@ -270,7 +272,8 @@ func (st *State) options() options {
+ 		wrapGuides: st.WrapGuides, indentGuides: !st.NoIndentGuides,
+ 		scrollPastEnd: !st.NoScrollPastEnd && !st.FitContent, scrollMargin: scrollMargin,
+ 		keepScrollbars: st.KeepScrollbars, hideScrollbars: st.NoScrollbars, scrollbar: st.Scrollbar,
+-		autoClose: !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
++		separateScrollbarCarets: st.SeparateScrollbarCarets,
++		autoClose:               !st.NoAutoClose, folding: !st.NoFolding, activeLine: !st.NoActiveLine, cursorShape: st.CursorShape, fitContent: st.FitContent,
+ 		placeholder: st.Placeholder, label: st.Label, theme: st.Theme, bindings: st.Bindings, gutterMarks: st.GutterMarks,
+ 		backgrounds: st.LineBackgrounds, textBgs: st.TextBackgrounds, diffBase: st.DiffBase, onCompletion: st.OnCompletion, onHover: st.OnHover, onDefinition: st.OnDefinition,
+ 		dividerLines: st.DividerLines, lineNumber: st.LineNumber,

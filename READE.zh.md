@@ -20,8 +20,8 @@ Yohaku 是一款使用 **Go + [MyGo Native UI](https://github.com/egoist/mygo)**
 
 名字来自日语 **余白／よはく**，意为纸面上留出的空白。
 
-> **早期版本，macOS 优先。** 已实际验证原生 Mac 工作流；尚未验证 Linux、Windows
-> 桌面交互。下载包仅做本地临时签名，未做 Developer ID 签名或公证。升级前请备份重要笔记。
+> **早期版本，macOS 优先。** 已实际验证原生 Mac 工作流；Windows 桌面交互仍待验收。
+> macOS 包仅做临时签名，未做 Developer ID 签名或公证；Windows 预览包未签名。升级前请备份重要笔记。
 
 ![Yohaku 的文字、代码分块与行内计算结果](assets/screenshots/yohaku-light.png)
 
@@ -49,8 +49,9 @@ Yohaku 不是 IDE、完整的文档排版工具，也不完全复刻 Heynote。
 
 ## 在 macOS 上安装
 
-从 [Releases](https://github.com/topit/yohaku/releases) 下载 ZIP：Apple Silicon 选
-**arm64**，Intel 选 **amd64**。先用 `⌘Q` 退出旧版，解压后将 `Yohaku.app` 移入「应用程序」。
+从 [Releases](https://github.com/topit/yohaku/releases) 下载 DMG：Apple Silicon 选
+**arm64**，Intel 选 **amd64**。先用 `⌘Q` 退出旧版，再打开 DMG，将 `Yohaku.app` 拖到
+「应用程序」。也可以下载 ZIP，解压后自行移入「应用程序」。
 
 包仅做本地临时签名，**未经公证**，首次打开可能被 macOS 拦截。确认下载来源后，如系统提供
 该入口，可在「系统设置 → 隐私与安全性」中选择「仍要打开」；不要全局关闭 Gatekeeper。
@@ -59,10 +60,23 @@ Release 附有 SHA-256 校验和；目前没有自动更新器。
 红色按钮仅保存并收起窗口，点击 Dock 图标可恢复；`⌘Q` 或 Dock「退出」才彻底退出。
 关闭标签是归档，不是删除。备份方式见[数据与恢复](#数据与恢复)。
 
+## 试用 Windows 预览包
+
+x64 电脑选 `windows-amd64-setup.exe`，Windows on Arm 选 `windows-arm64-setup.exe`。
+核对 SHA-256，退出旧版再运行 Setup。安装仅针对当前用户，并在开始菜单添加快捷方式。
+可从「设置 → 应用 → 已安装的应用」卸载，笔记和设置会保留。也可下载便携 ZIP，解压后
+运行 `Yohaku/Yohaku.exe`。Windows 预览包**未签名**，SmartScreen 可能提醒或拦截；请先核对
+来源和校验和，不要关闭系统保护。应用不需要 WebView2，Windows 实机验收仍待完成。
+
+Windows 用 **Ctrl** 代替 **⌘**、用 **Alt** 代替 **⌥**；关闭窗口会保存并关闭，不会像
+macOS 一样收起到 Dock。笔记默认存于 `%APPDATA%\Yohaku`。手动选择默认 Heynote 导入时
+会查找 `%APPDATA%\Heynote\notes`；自定义位置请用「导入 Heynote 笔记库…」。Windows
+不使用 macOS 专属的 RTFD 剪贴板格式。
+
 ## 从源码运行
 
 在仓库根目录执行。需要 **Go 1.27.3**、Python 3 和 `patch`；初始化脚本会下载
-MyGo v0.8.3 并应用仓库中的本地补丁。
+MyGo v0.10.0 并应用仓库中的本地补丁。
 
 ```sh
 sh scripts/bootstrap.sh
@@ -78,6 +92,17 @@ open build/Yohaku.app
 
 打包后运行不需要 Go、Python、Node.js 或浏览器。脚本不会安装、签名、公证或上传应用，
 目前也没有自动更新器。
+
+在 macOS 上运行 `sh scripts/package-macos.sh`，在 `dist/` 生成临时签名应用的 DMG 和 ZIP。
+需要另一种架构时可设置 `GOARCH=arm64` 或 `GOARCH=amd64`。
+
+在 Linux 或 macOS 上可用 NSIS（`makensis` 3.08 或更新版）交叉构建 Windows ZIP 和 Setup，
+输出到 `dist/`；不加 `--setup` 时只构建 ZIP：
+
+```sh
+sh scripts/build-windows.sh amd64 --setup
+sh scripts/build-windows.sh arm64 --setup
+```
 
 在 macOS 上，点击红色窗口按钮会先保存再收起窗口，应用仍驻留内存；点击 Dock 图标可恢复
 原窗口，保留撤销历史和阅读位置。使用 `⌘Q` 或 Dock 菜单里的「退出」才会保存并彻底退出。
@@ -330,13 +355,16 @@ go -C .deps/mygo test ./ui/editor ./ui/richtext
 Linux 软件 UI 测试需要 GTK 3、Fontconfig、DejaVu 和 Noto CJK 字体；Ubuntu 包名见
 [CI 工作流](.github/workflows/build.yml)。原生 macOS UI 和输入法检查仍需 Mac，
 软件 UI 测试不能替代原生验证。CI 在 Linux 和两种 macOS 架构上运行 race 测试及生产配置 vet，
-构建本地临时签名的 ZIP；仅在全部任务通过、`v*` 标签与 [`VERSION`](VERSION) 一致时发布预览版。
+打包 macOS DMG、Windows Setup 和便携 ZIP；仅在全部任务通过、`v*` 标签与
+[`VERSION`](VERSION) 一致时发布预览版及 `SHA256SUMS`。
 
 ### 本地 MyGo 补丁
 
 `go.mod` 显式替换到可重建的 `.deps/mygo`。初始化脚本重放 [`patches/`](patches) 中的
-六份补丁：事务拒绝与 IME 一致性、块分割线／行号、图文剪贴板／滚动支持、Math
-行尾结果前的光标位置、按实际字形命中，以及结果对齐的纯显示间距（行宽不足时保留自然换行）。
+五份保留补丁：事务拒绝与 IME 一致性、块分割线／行号、图文剪贴板／滚动支持、按实际字形命中，
+以及结果对齐的纯显示间距（行宽不足时保留自然换行）。Math 行尾结果前的光标位置改由上游的
+`Inlay.Trailing` 保证，不再需要旧的光标补丁。另有补丁将 Windows 滚动条的光标位置标记
+与滑块分开，并保留按块语言执行的注释快捷键和 macOS Option-Shift 输入处理。
 不修改共享 module cache；升级框架时需审阅并重新验证补丁。
 
 一份分块笔记使用一个 Buffer，而不是每块一个编辑器。普通编辑若破坏边界，会**整批拒绝**，

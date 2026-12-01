@@ -37,11 +37,15 @@ func main() {
 		}
 		a := desktop.New(book, store)
 		a.ConfigureNativeUI()
-		w := mygo.NewWindow(mygo.WindowOptions{
+		options := mygo.WindowOptions{
 			Title: "Yohaku · 余白", Width: 1080, Height: 800, MinWidth: 760, MinHeight: 480,
 			TitleBarStyle: mygo.TitleBarHidden, TrafficLightPosition: &mygo.Point{X: 16, Y: 15},
 			BackgroundColor: "#efe1e6", Content: ui.View(a.View),
-		})
+		}
+		if runtime.GOOS == "windows" {
+			options.TitleBarHeight = desktop.TitleBarHeight
+		}
+		w := mygo.NewWindow(options)
 		a.Window = w
 		quitting := false
 		w.OnClose(func(e *mygo.CloseEvent) {

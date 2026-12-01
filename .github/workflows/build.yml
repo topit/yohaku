@@ -64,17 +64,9 @@ jobs:
       - name: Build and package macOS
         if: runner.os == 'macOS'
         run: |
-          sh scripts/build-macos.sh
-          # Ad-hoc signing is not Developer ID signing or notarization.
-          codesign --force --deep --sign - build/Yohaku.app
-          codesign --verify --deep --strict build/Yohaku.app
-          arch=$(go env GOARCH)
-          archive="Yohaku-v$(cat VERSION)-macos-$arch.zip"
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/Yohaku.app "dist/$archive"
-          unzip -t "dist/$archive"
-          (cd dist && shasum -a 256 "$archive" > "$archive.sha256")
-          echo "YOHAKU_ARCH=$arch" >> "$GITHUB_ENV"
+          sh scripts/package-macos.sh
+          (cd dist && shasum -a 256 -c ./*.sha256)
+          echo "YOHAKU_ARCH=$(go env GOARCH)" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'macOS'
         with:
@@ -83,10 +75,40 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  build-windows:
+    name: Package Windows (${{ matrix.arch }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Cross-build and package Windows
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nsis
+          sh scripts/build-windows.sh "${{ matrix.arch }}" --setup
+          cd dist
+          sha256sum --check ./*.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: yohaku-windows-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish preview release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test-and-build
+    needs: [test-and-build, build-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -96,22 +118,35 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: yohaku-macos-*
+          pattern: yohaku-*
           merge-multiple: true
           path: dist
-      - name: Verify archives and publish
+      - name: Verify packages and publish
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           cd dist
-          sha256sum --check ./*.sha256
-          test -f "Yohaku-$RELEASE_TAG-macos-arm64.zip"
-          test -f "Yohaku-$RELEASE_TAG-macos-amd64.zip"
-          sha256sum ./*.zip > SHA256SUMS
-          cd ..
-          gh release create "$RELEASE_TAG" dist/*.zip dist/SHA256SUMS \
+          packages=()
+          for platform in macos windows; do
+            for arch in amd64 arm64; do
+              base="Yohaku-$RELEASE_TAG-$platform-$arch"
+              case "$platform" in
+                macos) installer="$base.dmg" ;;
+                windows) installer="$base-setup.exe" ;;
+              esac
+              for package in "$base.zip" "$installer"; do
+                # Check the expected file against its sidecar, not a filename
+                # supplied by the sidecar itself.
+                actual=$(sha256sum "$package")
+                test "$actual" = "$(cat "$package.sha256")"
+                packages+=("$package")
+              done
+            done
+          done
+          sha256sum "${packages[@]}" > SHA256SUMS
+          gh release create "$RELEASE_TAG" "${packages[@]}" SHA256SUMS \
             --verify-tag --draft --prerelease --title "Yohaku $RELEASE_TAG" \
-            --notes-file docs/RELEASE_NOTES.md
+            --notes-file ../docs/RELEASE_NOTES.md
           gh release edit "$RELEASE_TAG" --draft=false

@@ -195,7 +195,7 @@ func (a *App) mathInlays(c *ui.Context) {
 			if r.Error != "" {
 				text, gap = "   · "+a.mathError(r.Error), 0
 			}
-			inlays = append(inlays, editor.Inlay{Offset: r.End, Text: text, Padding: gap, CursorBefore: true})
+			inlays = append(inlays, editor.Inlay{Offset: r.End, Text: text, Padding: gap, Trailing: true})
 		}
 	}
 	n.State.SetInlays(inlays)

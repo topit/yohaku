@@ -3,29 +3,31 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
-stamp=$(cat patches/mygo-editor-policy.patch patches/mygo-line-dividers.patch patches/mygo-richtext-transfer.patch patches/mygo-inlay-cursor.patch patches/mygo-editor-hit-test.patch patches/mygo-inlay-padding.patch patches/mygo-comments.patch | cksum)
+mygo=$(awk '$1 == "github.com/egoist/mygo" {print $2}' go.mod)
+[ -n "$mygo" ] || { echo 'MyGo version missing from go.mod.' >&2; exit 1; }
+set -- patches/mygo-editor-policy.patch patches/mygo-line-dividers.patch \
+    patches/mygo-richtext-transfer.patch patches/mygo-editor-hit-test.patch patches/mygo-inlay-padding.patch \
+    patches/mygo-scrollbar-caret.patch patches/mygo-comments.patch
+patches=$(cat "$@")
+stamp=$(printf '%s\n' "$mygo" "$patches" | cksum)
 if [ -f .deps/mygo/.yohaku-patch ]; then
     if [ "$(cat .deps/mygo/.yohaku-patch)" = "$stamp" ]; then exit 0; fi
     echo 'Refreshing disposable MyGo cache for the updated patches.'
 else
     [ ! -e .deps/mygo ] || { echo '.deps/mygo already exists without a patch stamp.' >&2; exit 1; }
 fi
-src=$(go mod download -json github.com/egoist/mygo@v0.8.3 | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')
+src=$(go mod download -json "github.com/egoist/mygo@$mygo" | python3 -c 'import json,sys; print(json.load(sys.stdin)["Dir"])')
 mkdir -p .deps
 temp=$(mktemp -d "$root/.deps/mygo.XXXXXX")
 trap 'rm -rf "$temp"' EXIT HUP INT TERM
 cp -R "$src/." "$temp/"
 chmod -R u+w "$temp"
-patch -s -p1 -d "$temp" < patches/mygo-editor-policy.patch
-patch -s -p1 -d "$temp" < patches/mygo-line-dividers.patch
-patch -s -p1 -d "$temp" < patches/mygo-richtext-transfer.patch
-patch -s -p1 -d "$temp" < patches/mygo-inlay-cursor.patch
-patch -s -p1 -d "$temp" < patches/mygo-editor-hit-test.patch
-patch -s -p1 -d "$temp" < patches/mygo-inlay-padding.patch
-patch -s -p1 -d "$temp" < patches/mygo-comments.patch
+for file do
+    patch -s -F 0 -p1 -d "$temp" < "$file"
+done
 printf '%s\n' "$stamp" > "$temp/.yohaku-patch"
 # Only a cache bearing our stamp can reach this point. Prepare the replacement
 # completely before removing it; authored changes belong in patches/.
 [ ! -e .deps/mygo ] || rm -rf .deps/mygo
 mv "$temp" .deps/mygo
-echo 'MyGo v0.8.3 + local editor patches ready.'
+echo "MyGo $mygo + local editor patches ready."

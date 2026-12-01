@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"runtime"
 	"slices"
 	"time"
 
@@ -8,6 +9,9 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 	"yohaku/internal/notebook"
 )
+
+// TitleBarHeight also sets the height of the native caption buttons on Windows.
+const TitleBarHeight = 44
 
 // The title-bar track, tab proportions and paper card follow Mojian's native
 // UI, simplified to one note per tab. See THIRD_PARTY_NOTICES.md.
@@ -84,6 +88,7 @@ func (a *App) View(c *ui.Context) {
 						return
 					}
 					st := n.State
+					st.SeparateScrollbarCarets = runtime.GOOS == "windows"
 					st.OnInput = func(ev ui.InputEvent) bool { return a.mathInput(c, n, ev) }
 					st.OnHover = func(request editor.HoverRequest) { a.mathHover(n, request) }
 					st.RenderCompletions = mathCompletions
@@ -161,8 +166,8 @@ func (a *App) View(c *ui.Context) {
 
 func (a *App) titleBar(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Row(c).Height(44).Padding(0, max(bar.Right, 12), 0, 0).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
-		ui.Box(c).Width(max(bar.Left+16, 16)).Height(44).DragWindow()
+	ui.Row(c).Height(TitleBarHeight).Padding(0, max(bar.Right, 12), 0, 0).Gap(8).AlignItems(ui.Center).DragWindow().Children(func() {
+		ui.Box(c).Width(max(bar.Left+16, 16)).Height(TitleBarHeight).DragWindow()
 		if action(c, sidebarIcon, a.T("Toggle sidebar"), a.T("Toggle sidebar")+" · "+a.T("Narrow windows use horizontal tabs"), 26).Clicked() {
 			a.toggleSidebar()
 			c.After(0)
