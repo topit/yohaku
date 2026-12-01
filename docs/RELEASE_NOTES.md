@@ -1,23 +1,19 @@
-# Yohaku 0.1.2 preview
+# Yohaku 0.1.3 preview
 
 Yohaku is a lightweight, local-first scratchpad built with Go and MyGo Native UI.
-This patch restores alternating block backgrounds in the paper-page interface:
+This preview adds language-aware comment shortcuts in block notes:
 
-- Adjacent blocks alternate between paper and a subtle tint by position,
-  including consecutive text, Markdown, code and Math blocks.
-- Deleting a block recomputes the stripes for the remaining positions;
-  undo and redo restore the corresponding backgrounds.
-- The empty canvas after the final block always stays paper, regardless of
-  the final block's tint. Block dividers and line-number settings are preserved.
-
-The rest of the 0.1.1 paper-page interface is unchanged: compact tabs, themed
-syntax colors and footer block actions. Editing, storage and image & text
-entry points are unchanged.
+- **⌘/** toggles line comments on the current line or selected lines. A
+  selection across blocks uses each block's language and skips dividers.
+- **⌥⇧A** toggles a block comment around selected text in a single block,
+  matching the VS Code macOS shortcut. Press it again to remove the delimiters.
+- Both commands skip languages that lack the requested comment syntax and can
+  be undone in one step with **⌘Z**.
 
 ## Download and install
 
-- **Apple Silicon:** `Yohaku-v0.1.2-macos-arm64.zip`.
-- **Intel:** `Yohaku-v0.1.2-macos-amd64.zip`.
+- **Apple Silicon:** `Yohaku-v0.1.3-macos-arm64.zip`.
+- **Intel:** `Yohaku-v0.1.3-macos-amd64.zip`.
 - `SHA256SUMS` contains the archive checksums.
 
 Quit an older Yohaku with **⌘Q**, unzip the archive, then move `Yohaku.app` to
