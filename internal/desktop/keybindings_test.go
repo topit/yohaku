@@ -67,6 +67,62 @@ func TestToggleLineCommentShortcut(t *testing.T) {
 	}
 }
 
+func TestStartLineCommentOnBlankLine(t *testing.T) {
+	for _, tc := range []struct {
+		language, indent, prefix, next string
+		column                         int
+	}{
+		{"Go", "", "// ", "", 0},
+		{"Python", " \t  ", "# ", "\n" + notebook.Header("Go") + "next()", 1},
+		{"Plain Text", "  ", "", "", 0},
+		{"CSS", "", "", "", 0},
+	} {
+		t.Run(tc.language, func(t *testing.T) {
+			header := notebook.Header(tc.language)
+			n, err := notebook.NewNote("Blank line comment", header+tc.indent+tc.next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := desktop.New(&notebook.Book{Open: []*notebook.Note{n}}, notebook.Store{Dir: t.TempDir()})
+			defer a.Close()
+			tt := ui.NewTester(a.View, 800, 600)
+			at := len(header) + tc.column
+			n.State.Select(at, at)
+			check := func(line string, cursor int) {
+				t.Helper()
+				if got, want := n.State.Buffer.String(), header+line+tc.next; got != want {
+					t.Fatalf("got %q, want %q", got, want)
+				}
+				if got := n.State.Selection(); got.Anchor != cursor || got.Head != cursor {
+					t.Fatalf("got selection %+v, want caret at %d", got, cursor)
+				}
+			}
+			toggle := func() { tt.Key(ui.Cmd, ui.KeySlash) }
+			toggle()
+			if tc.prefix == "" {
+				check(tc.indent, at)
+				if n.State.Buffer.CanUndo() {
+					t.Fatal("no-op created an undo step")
+				}
+				return
+			}
+			comment := tc.indent + tc.prefix
+			end := len(header) + len(comment)
+			check(comment, end)
+			tt.Type("direct")
+			check(comment+"direct", end+len("direct"))
+			tt.Command("undo")
+			check(comment, end)
+			toggle()
+			check(tc.indent, len(header)+len(tc.indent))
+			tt.Command("undo")
+			check(comment, end)
+			tt.Command("undo")
+			check(tc.indent, at)
+		})
+	}
+}
+
 func TestToggleBlockCommentShortcut(t *testing.T) {
 	for _, tc := range []struct {
 		language, before, selected, after string

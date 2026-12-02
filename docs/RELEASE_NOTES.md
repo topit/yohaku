@@ -1,18 +1,11 @@
-# Yohaku 0.1.4 preview
+# Yohaku 0.1.5 preview
 
 Yohaku is a lightweight, local-first scratchpad built with Go and MyGo Native UI.
-This preview upgrades MyGo to v0.10.0 and adds macOS DMGs and Windows Setup
-installers alongside the ZIPs. Window controls align with the settings gear on
-Windows, and the caret indicator stays clear of the scrollbar thumb.
-
-Language-aware comment shortcuts from 0.1.3 are still available:
-
-- **⌘/** toggles line comments on the current line or selected lines. A
-  selection across blocks uses each block's language and skips dividers.
-- **⌥⇧A** toggles a block comment around selected text in a single block,
-  matching the VS Code macOS shortcut. Press it again to remove the delimiters.
-- Both commands skip languages that lack the requested comment syntax and can
-  be undone in one step with **⌘Z**.
+Press **⌘/** on an empty or indented blank line in a block that supports line
+comments to begin typing a comment. Yohaku preserves the indentation and places
+the caret after the language's comment prefix and a space. Press **⌘/** again
+to remove the prefix, or **⌘Z** to undo. Existing line and block comments and
+the handling of blank lines in multi-line selections are unchanged.
 
 ## Download and install
 

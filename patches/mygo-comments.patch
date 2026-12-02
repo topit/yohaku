@@ -17,10 +17,9 @@ index b68ddab..e6e69b1 100644
  			// Input methods see the key while a text input has the focus;
  			// they answer with insertText: or setMarkedText:.
 diff --git a/ui/editor/lines.go b/ui/editor/lines.go
-index 22cafbf..9d578b7 100644
 --- a/ui/editor/lines.go
 +++ b/ui/editor/lines.go
-@@ -361,17 +361,42 @@ func (ed *editor) toggleComment() bool {
+@@ -361,17 +361,43 @@
  	if l == nil {
  		return false
  	}
@@ -61,12 +60,37 @@ index 22cafbf..9d578b7 100644
 +	}
  	var edits []Edit
 -	spans := ed.selLines()
++	sels := slices.Clone(ed.sels)
  	for _, sp := range spans {
 +		prefix := sp.prefix
  		minIndent := -1
  		all := true
  		for line := sp.from; line <= sp.to; line++ {
-@@ -427,18 +452,31 @@ func (ed *editor) toggleComment() bool {
+@@ -388,7 +414,14 @@
+ 			}
+ 		}
+ 		if minIndent < 0 {
+-			minIndent = len(indentOf(r.Line(sp.from)))
++			// Blank lines in selections stay untouched. A lone caret can
++			// start a comment after the indentation, ready for typing.
++			if len(sels) == 1 && sels[0].empty() {
++				at := r.LineEnd(sp.from)
++				edits = append(edits, Edit{Start: at, End: at, Text: prefix + " "})
++				sels[0].collapse(at)
++			}
++			continue
+ 		}
+ 		for line := sp.from; line <= sp.to; line++ {
+ 			s := r.Line(line)
+@@ -413,7 +446,6 @@
+ 			edits = append(edits, Edit{Start: at, End: at, Text: prefix + " "})
+ 		}
+ 	}
+-	sels := slices.Clone(ed.sels)
+ 	return ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
+ 		for i := range sels {
+ 			s := &sels[i]
+@@ -427,18 +459,31 @@
  // comment, or unwraps it.
  func (ed *editor) toggleBlockComment() bool {
  	l := ed.language()
@@ -101,7 +125,7 @@ index 22cafbf..9d578b7 100644
  		t := r.Slice(a, z)
  		if strings.HasPrefix(t, open) && strings.HasSuffix(t, close) && len(t) >= len(open)+len(close) {
  			ol, cl := len(open), len(close)
-@@ -451,7 +489,26 @@ func (ed *editor) toggleBlockComment() bool {
+@@ -451,7 +496,26 @@
  		}
  		edits = append(edits, Edit{Start: a, End: a, Text: open + " "}, Edit{Start: z, End: z, Text: " " + close})
  	}
