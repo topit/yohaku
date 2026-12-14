@@ -68,6 +68,7 @@ Section "Uninstall"
         Abort
     ${EndIf}
     Delete "$SMPROGRAMS\Yohaku.lnk"
+    Delete "$INSTDIR\.mygo-files"
     Delete "$INSTDIR\LICENSE"
     Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
     RMDir /r "$INSTDIR\licenses"

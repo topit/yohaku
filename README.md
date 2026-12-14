@@ -67,7 +67,10 @@ the ZIP, extract it and move `Yohaku.app` into Applications yourself.
 Builds are ad-hoc signed but **not notarized**. macOS may block the first launch;
 after verifying the download's origin, use **System Settings → Privacy & Security
 → Open Anyway** if offered. Do not disable Gatekeeper globally. Release assets
-include SHA-256 checksums; there is no automatic updater.
+include SHA-256 checksums. In **Settings → Updates**, choose **Check for updates**
+to check GitHub for newer releases, including previews. Yohaku never checks in
+the background. For [signed updates](docs/UPDATES.md), choose **Download and
+install**, then restart now or later. Otherwise use **Open release page**.
 
 The red window button saves and hides the editor; click its Dock icon to return.
 Use `⌘Q` or Dock → **Quit** to exit completely. Closing a tab archives that note;
@@ -109,7 +112,8 @@ open build/Yohaku.app
 ```
 
 The bundle does not require Go, Python, Node.js or a browser at runtime. The script
-does not install, sign, notarize or upload it. There is no automatic updater.
+does not install, sign, notarize or upload it. Local builds without an update
+public key only offer manual downloads.
 
 On macOS, `sh scripts/package-macos.sh` builds the ad-hoc signed app's DMG and
 ZIP in `dist/`. Set `GOARCH=arm64` or `GOARCH=amd64` to target the other architecture.

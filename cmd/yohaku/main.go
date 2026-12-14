@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"yohaku"
 	"yohaku/internal/desktop"
 	"yohaku/internal/notebook"
 )
@@ -23,6 +24,7 @@ func main() {
 		}
 	}
 	mygo.App.SetName("Yohaku")
+	mygo.App.SetVersion(yohaku.Version)
 	mygo.Theme.SetSource(mygo.ThemeSystem)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return

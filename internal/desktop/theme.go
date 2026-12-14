@@ -298,6 +298,8 @@ func (a *App) themeView(c *ui.Context) {
 						a.dataSettings(c)
 					case "plugins":
 						a.pluginSettings(c)
+					case "updates":
+						a.updateSettings(c)
 					}
 				})
 				err := a.themes.err

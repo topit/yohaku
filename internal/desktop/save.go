@@ -74,6 +74,9 @@ func (a *App) completeSave(r saveResult) {
 	a.save.busy = false
 	a.trackChanges() // New input must be observed before acknowledging old work.
 	if r.err != nil {
+		if a.updates.phase == savingUpdate {
+			a.updates.phase = updateFailed
+		}
 		a.SaveError, a.dirty = r.err.Error(), true
 		a.save.pending, a.save.after = nil, nil
 		a.due = time.Time{} // autosave applies the retry interval below.
@@ -114,6 +117,10 @@ func (a *App) pollSave(now time.Time) {
 // SaveThen runs an action on the UI thread only after the latest content is
 // durable. An error cancels the action and leaves the editor available.
 func (a *App) SaveThen(action func()) {
+	// A competing close/hide action supersedes a pending install.
+	if a.updates.phase == savingUpdate {
+		a.updates.phase = updateIdle
+	}
 	a.save.after = action
 	a.RequestSave()
 }
@@ -121,6 +128,12 @@ func (a *App) SaveThen(action func()) {
 // PrepareClose is an asynchronous native close/quit gate. The first event
 // is prevented; resume retries it after the latest snapshot has been saved.
 func (a *App) PrepareClose(resume func()) bool {
+	if a.updates.phase == installing {
+		return false
+	}
+	if a.updates.cancel != nil {
+		a.updates.cancel()
+	}
 	a.trackChanges()
 	if a.save.exitReady && !a.dirty && !a.save.busy {
 		return true

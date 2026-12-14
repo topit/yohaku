@@ -42,6 +42,7 @@ type App struct {
 	blockContext                  blockTarget
 	plugins                       pluginState
 	themes                        themeState
+	updates                       updateState
 	heynote                       heynoteImportState
 	pending                       func(*ui.Context)
 	copyNotice                    string

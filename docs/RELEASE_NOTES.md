@@ -1,18 +1,30 @@
-# Yohaku 0.1.6 preview
+# Yohaku 0.1.7 preview · 余白预览版
 
 Yohaku is a lightweight, local-first scratchpad built with Go and MyGo Native UI.
 
 ## What's new
 
-- In Math blocks, **Set line as variable** now places the name after a description,
-  next to the calculation: `招商银行信用卡 x1 = 6,605.20`. Existing assignments
-  at the start of a line still work.
-- Paste a calculation into the same Math block and Yohaku gives conflicting
-  variables new numbers. For example, copying `x1 = 10` and `x1 + 2` together
-  produces `x2 = 10` and `x2 + 2` when `x2` is available. Each paste takes one
-  undo step. Other blocks keep their own names.
-- Press **Forward Delete** at the end of a block to remove the next block if
-  it's empty. A block containing text or even a space stays protected.
+**Install v0.1.7 manually if you're on v0.1.6 or earlier.** From now on, use
+**Settings → Updates → Check for updates** to check GitHub, including previews.
+Yohaku never checks in the background.
+
+On supported Mac and Windows Setup installations, choose **Download and install**
+for a newer signed release. You can cancel the download. Yohaku saves your notes
+and verifies the update before replacing files. Restart now or keep writing and
+use the update next time. Windows ZIP copies still update manually.
+
+## 本次更新
+
+**使用 v0.1.6 或更早版本时，请先手动安装 v0.1.7。** 以后可在「设置 → 更新」中点击
+「检查更新」，查询 GitHub 上的新版本（含预览版）。余白不会在后台检查。
+
+支持应用内更新的 Mac 和 Windows 安装版可点击「下载并安装」，下载中可以取消。
+余白会先保存笔记并验证更新签名，保存或验证失败就停止安装。更新就绪后可立即重启，
+也可继续写作，下次启动时生效。重启会清空撤销历史，请提前备份重要笔记。
+
+Mac 请按 ⌘Q 退出旧版，从 DMG 将余白拖入「应用程序」。Windows 请退出后运行对应架构的
+Setup，ZIP 便携版仍需手动更新。Mac 版本未经公证，Windows 版本未做系统代码签名，
+系统可能提示风险。请勿手动安装 `*-update.tar.gz` 或 `*-update.json`。
 
 ## Download and install
 
@@ -20,7 +32,8 @@ Yohaku is a lightweight, local-first scratchpad built with Go and MyGo Native UI
 - **Intel Mac:** `macos-amd64.dmg` or `macos-amd64.zip`.
 - **Windows x64:** `windows-amd64-setup.exe` or `windows-amd64.zip`.
 - **Windows on Arm:** `windows-arm64-setup.exe` or `windows-arm64.zip`.
-- `SHA256SUMS` contains checksums for all eight packages.
+- `SHA256SUMS` covers all release files. The updater uses `*-update.json` and
+  `*-update.tar.gz` internally. Do not install these files manually.
 
 Quit an older Yohaku with **⌘Q**, open the DMG and drag `Yohaku.app` to
 Applications. For the ZIP, extract it and move the app to Applications yourself.
@@ -29,7 +42,7 @@ The red window button only hides the editor; it does not quit.
 These builds are **ad-hoc signed, not Developer ID signed or notarized**.
 macOS may block the first launch. After verifying the download's origin, use
 System Settings → Privacy & Security → Open Anyway if macOS offers it.
-Do not disable Gatekeeper globally. There is no automatic updater.
+Do not disable Gatekeeper globally.
 
 On Windows, verify the package and close any running Yohaku before running
 Setup. It installs for the current user and adds a Start menu shortcut.

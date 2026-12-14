@@ -16,6 +16,7 @@ var settingsPages = []struct{ id, title, detail string }{
 	{"shortcuts", "Shortcuts", "Customize commands · native editing keys stay unchanged"},
 	{"data", "Data", "Your notes stay on this device"},
 	{"plugins", "Plugins", "Trusted local TypeScript commands"},
+	{"updates", "Updates", "Check GitHub only when you ask"},
 }
 
 func (a *App) appearanceSettings(c *ui.Context, width float32) {

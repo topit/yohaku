@@ -13,7 +13,7 @@ sh scripts/bootstrap.sh
 app="$root/build/Yohaku.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 CGO_ENABLED=0 go build -trimpath -tags mygo_noinspector \
-    -ldflags '-s -w -X github.com/egoist/mygo.production=1' \
+    -ldflags "-s -w -X github.com/egoist/mygo.production=1 $(sh scripts/update-flags.sh)" \
     -o "$app/Contents/MacOS/Yohaku" ./cmd/yohaku
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

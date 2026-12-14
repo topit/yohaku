@@ -24,9 +24,12 @@ trap 'rm -rf "$temp"' EXIT HUP INT TERM
 mkdir "$temp/Yohaku"
 export GOOS=windows GOARCH="$arch" CGO_ENABLED=0
 go build -trimpath -tags mygo_noinspector \
-    -ldflags '-s -w -X github.com/egoist/mygo.production=1 -H windowsgui' \
+    -ldflags "-s -w -X github.com/egoist/mygo.production=1 -H windowsgui $(sh scripts/update-flags.sh)" \
     -o "$temp/Yohaku/Yohaku.exe" ./cmd/yohaku
 sh scripts/package-licenses.sh "$temp/Yohaku"
+if [ -n "${YOHAKU_UPDATE_PUBLIC_KEY:-}" ]; then
+    tar -czf "dist/Yohaku-v$version-windows-$arch-update.tar.gz" -C "$temp/Yohaku" Yohaku.exe LICENSE THIRD_PARTY_NOTICES.md licenses
+fi
 archive="Yohaku-v$version-windows-$arch.zip"
 python3 - "$temp" "$archive" <<'PY'
 import hashlib

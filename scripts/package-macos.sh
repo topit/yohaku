@@ -10,6 +10,9 @@ codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 name="Yohaku-v$(cat VERSION)-macos-$(go env GOARCH)"
 mkdir -p dist
+if [ -n "${YOHAKU_UPDATE_PUBLIC_KEY:-}" ]; then
+    COPYFILE_DISABLE=1 tar -czf "dist/Yohaku-v$(cat VERSION)-darwin-$(go env GOARCH)-update.tar.gz" -C build Yohaku.app
+fi
 temp=$(mktemp -d "$root/dist/.macos.XXXXXX")
 trap 'rm -rf "$temp"' EXIT HUP INT TERM
 mkdir "$temp/image"
