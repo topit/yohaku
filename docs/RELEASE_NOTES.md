@@ -1,11 +1,18 @@
-# Yohaku 0.1.5 preview
+# Yohaku 0.1.6 preview
 
 Yohaku is a lightweight, local-first scratchpad built with Go and MyGo Native UI.
-Press **⌘/** on an empty or indented blank line in a block that supports line
-comments to begin typing a comment. Yohaku preserves the indentation and places
-the caret after the language's comment prefix and a space. Press **⌘/** again
-to remove the prefix, or **⌘Z** to undo. Existing line and block comments and
-the handling of blank lines in multi-line selections are unchanged.
+
+## What's new
+
+- In Math blocks, **Set line as variable** now places the name after a description,
+  next to the calculation: `招商银行信用卡 x1 = 6,605.20`. Existing assignments
+  at the start of a line still work.
+- Paste a calculation into the same Math block and Yohaku gives conflicting
+  variables new numbers. For example, copying `x1 = 10` and `x1 + 2` together
+  produces `x2 = 10` and `x2 + 2` when `x2` is available. Each paste takes one
+  undo step. Other blocks keep their own names.
+- Press **Forward Delete** at the end of a block to remove the next block if
+  it's empty. A block containing text or even a space stays protected.
 
 ## Download and install
 

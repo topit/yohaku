@@ -480,6 +480,66 @@ func TestEmptyBlockBackspace(t *testing.T) {
 	}
 }
 
+func TestForwardDeleteAtBlockBoundary(t *testing.T) {
+	goHeader, plainHeader := notebook.Header("Go"), notebook.Header("Plain Text")
+	mathHeader, jsonHeader := notebook.Header("Math"), notebook.Header("JSON")
+	left := goHeader + "中文😀"
+	for _, tc := range []struct {
+		name, before, after string
+		caret               int
+		blocked             bool
+	}{
+		{"two empty blocks at end", plainHeader + "\n" + plainHeader, plainHeader, len(plainHeader), false},
+		{"empty block between populated blocks", left + "\n" + mathHeader + "\n" + jsonHeader + "{}", left + "\n" + jsonHeader + "{}", len(left), false},
+		{"populated next block", left + "\n" + mathHeader + "2+3", "", len(left), true},
+		{"whitespace next block", left + "\n" + mathHeader + " ", "", len(left), true},
+		{"inside current block", left + "\n" + mathHeader, goHeader + "中😀\n" + mathHeader, len(goHeader + "中"), false},
+		{"no next block", left, "", len(left), false},
+		{"cross-block selection", left + "\n" + mathHeader, "", len(left), true},
+		{"multiple carets", left + "\n" + mathHeader, "", len(left), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, err := notebook.NewNote("Forward Delete", tc.before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := desktop.New(&notebook.Book{Open: []*notebook.Note{n}}, notebook.Store{Dir: t.TempDir()})
+			defer a.Close()
+			tt := ui.NewTester(a.View, 1080, 740)
+			n.State.Select(tc.caret, tc.caret)
+			switch tc.name {
+			case "cross-block selection":
+				n.State.Select(len(tc.before), tc.caret)
+			case "multiple carets":
+				body := len(goHeader)
+				n.State.SetSelections(editor.Selection{Anchor: body, Head: body}, editor.Selection{Anchor: tc.caret, Head: tc.caret})
+			}
+			before := n.State.Selections()
+			tt.Key(0, ui.KeyDelete)
+			if tc.after == "" {
+				if n.State.Buffer.String() != tc.before || !reflect.DeepEqual(n.State.Selections(), before) || n.State.Buffer.CanUndo() {
+					t.Fatal("Forward Delete unexpectedly modified the document, selection or history")
+				}
+			} else {
+				if n.State.Buffer.String() != tc.after || n.State.Cursor() != tc.caret {
+					t.Fatalf("Forward Delete produced %q with caret at %d, want %q with caret at %d", n.State.Buffer.String(), n.State.Cursor(), tc.after, tc.caret)
+				}
+				tt.Command("undo")
+				if n.State.Buffer.String() != tc.before || n.State.Buffer.CanUndo() {
+					t.Fatal("undo did not restore the original document and language headers in one step")
+				}
+				tt.Command("redo")
+				if n.State.Buffer.String() != tc.after {
+					t.Fatal("redo did not repeat Forward Delete")
+				}
+			}
+			if (n.Message == notebook.Rejected) != tc.blocked {
+				t.Fatalf("unexpected Forward Delete notice: %q", n.Message)
+			}
+		})
+	}
+}
+
 func TestSearchReplacementDoesNotRunBlockShortcut(t *testing.T) {
 	b := notebook.NewBook()
 	b.Current().State.Insert("shared Text\n")
@@ -1321,7 +1381,7 @@ func TestMathLanguageLineVariablesCompletionAndResultClick(t *testing.T) {
 	}
 	bind(1, "x1")
 	bind(2, "x2")
-	if !strings.Contains(n.State.Buffer.String(), "x1 = 1 月消费") || !strings.Contains(n.State.Buffer.String(), "x2 = 2 月消费") {
+	if !strings.Contains(n.State.Buffer.String(), "1 月消费 x1 = 1,000 + 2,000\n2 月消费 x2 = 1000 + 3000") {
 		t.Fatal(n.State.Buffer.String())
 	}
 	n.State.Select(n.State.Buffer.Len(), n.State.Buffer.Len())
@@ -1390,7 +1450,7 @@ func TestMathLanguageLineVariablesCompletionAndResultClick(t *testing.T) {
 	}
 	// Prefix removal/undo is an ordinary edit, not detached metadata.
 	restored.Current().ToggleMathLineVariable(1)
-	if strings.Contains(restored.Current().State.Buffer.String(), "x1 = 1 月消费") {
+	if !strings.Contains(restored.Current().State.Buffer.String(), "1 月消费 1,000 + 2,000") {
 		t.Fatal("variable not removed")
 	}
 	restored.Current().State.Run(editor.Undo)

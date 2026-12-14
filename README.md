@@ -191,8 +191,8 @@ Right-click a Math line's gutter and choose **Set line as variable x1** to inser
 a visible, undoable assignment prefix. Subsequent lines can reference it:
 
 ```text
-x1 = 1 月消费 1000 + 2000
-x2 = 2 月消费 1000 + 3000
+1 月消费 x1 = 1000 + 2000
+2 月消费 x2 = 1000 + 3000
 合计 x1 + x2 =
 ```
 

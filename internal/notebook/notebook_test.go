@@ -20,6 +20,47 @@ func note(t *testing.T, text string) *notebook.Note {
 	return n
 }
 
+func TestMathVariableEditPreservesDescription(t *testing.T) {
+	prefix := notebook.Header("Math") + "x = 4\nx1 = 6,605.20\n"
+	for _, tc := range []struct{ label, formula string }{
+		{"招商银行信用卡 ", "6,605.20"}, {"\t退款：  ", "-845.96 # 备注 3"},
+		{"合计\t", "(x1 + 2) × 3 ="}, {"消费 ", "max(1,234)"},
+		{"monthly budget ", "1,234 + 6"}, {"", "x 2"}, {"", "x1 + 2"}, {"  ", "12x3"},
+	} {
+		before := prefix + tc.label + tc.formula
+		after := prefix + tc.label + "x2 = " + tc.formula
+		n := note(t, before)
+		n.ToggleMathLineVariable(3)
+		check := func(want string) {
+			t.Helper()
+			if got := n.State.Buffer.String(); got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		}
+		check(after)
+		n.State.Run(editor.Undo)
+		check(before)
+		n.State.Run(editor.Redo)
+		check(after)
+		n.ToggleMathLineVariable(3)
+		check(before)
+	}
+	for _, line := range []string{
+		"招商银行信用卡", "monthly budget", "# x2 = 10", "11-14 提前还款 91846.38",
+		"余额 100 200", "余额 100 退款 200", "余额 10, 20", "10 + 2  3 + 4", "1 == 1",
+		"余额 100 + * 200", "余额 100 +", "余额 (100 + 200", "消费 12,34",
+	} {
+		n := note(t, prefix+line)
+		if name, _ := n.MathLineVariable(3); name != "" {
+			t.Errorf("offered %s for %q", name, line)
+		}
+		n.ToggleMathLineVariable(3)
+		if n.State.Buffer.String() != prefix+line {
+			t.Errorf("changed ambiguous line %q", line)
+		}
+	}
+}
+
 func TestProtectedBoundaryRejectsWholeTransaction(t *testing.T) {
 	text := notebook.Header("Go") + "alpha" + "\n" + notebook.Header("Python") + "中文😀"
 	for _, mode := range []string{"selection", "multi-cursor", "buffer", "prefix", "assembled-prefix"} {

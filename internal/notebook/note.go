@@ -97,6 +97,7 @@ func NewNote(title, text string) (*Note, error) {
 	n.State.Buffer.Language().BlockCommentAt = n.blockCommentAt
 	n.State.Bindings = []editor.Binding{{Mods: ui.Alt | ui.Shift, Key: ui.KeyA, Command: editor.ToggleBlockComment}}
 	n.State.OnInput = n.HandleInput
+	n.State.TransformPaste = n.transformPaste
 	n.State.Select(blocks[0].Body, blocks[0].Body)
 	return n, nil
 }
@@ -136,6 +137,18 @@ func (n *Note) HandleInput(ev ui.InputEvent) bool {
 				n.RemoveBlock()
 			}
 			return true
+		}
+	}
+	if ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyDelete && ev.Mods == 0 {
+		sels := n.State.Selections()
+		if len(sels) == 1 && sels[0].Anchor == sels[0].Head {
+			b, index, count := n.CurrentBlock()
+			if sels[0].Head == b.End && index+1 < count {
+				next := n.Blocks()[index+1]
+				if next.Body == next.End {
+					return n.structure(editor.Edit{Start: b.End, End: next.End}, b.End)
+				}
+			}
 		}
 	}
 	all := ev.Kind == ui.InputKeyDown && ev.Key == ui.KeyA && ev.Mods == ui.Cmd|ui.Shift

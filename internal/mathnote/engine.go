@@ -130,6 +130,9 @@ func (e *Engine) Evaluate(ctx context.Context, blocks []Block) ([]Result, error)
 			if len(line) > 4096 {
 				r.Error = "Math limit: 4096 bytes per line"
 			} else {
+				if name, start, _ := LineVariableSpan(line); name != "" {
+					line = line[start:]
+				}
 				value, err := e.vm.CallFunction(e.calc, moejs.Undefined(), moejs.String(normalize(ungroupNumbers(line))))
 				if err != nil {
 					return nil, fmt.Errorf("Math calculation interrupted: %w", err)

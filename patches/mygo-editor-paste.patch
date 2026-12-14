@@ -1,0 +1,42 @@
+--- a/ui/editor/state.go
++++ b/ui/editor/state.go
+@@ -166,6 +166,9 @@
+ 	// of press and hold, goes to the editor alone. The key after the
+ 	// first of a chord of Bindings, as Cmd+K Cmd+0, is the chord's.
+ 	OnInput func(ev ui.InputEvent) bool
++	// TransformPaste may change only the Text of each pending paste edit,
++	// after whole-line and multiple-selection clipboard distribution.
++	TransformPaste func([]Edit)
+ 	// NoInputMethod turns the system's input methods off while the
+ 	// editor has the keyboard (ui's InputMethod): keys type the
+ 	// characters of the keyboard's layout, which come to OnInput as
+@@ -280,6 +283,7 @@
+ 		hoverDelay: st.HoverDelay, noPointerHover: st.NoPointerHover,
+ 		noDefinitionClick: st.NoDefinitionClick, noDefinitionLink: st.NoDefinitionLink,
+ 		onGutterClick: st.OnGutterClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: 3,
++		transformPaste: st.TransformPaste,
+ 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
+ 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
+ 	}
+--- a/ui/editor/editor.go
++++ b/ui/editor/editor.go
+@@ -58,6 +58,7 @@
+ 	onGutterClick func(int)
+ 	contextMenu   func(m *ui.Menu)
+ 	onInput       func(ui.InputEvent) bool
++	transformPaste func([]Edit)
+ 	noInputMethod bool
+ 	// The parts' render functions, nil for the editor's own.
+ 	renderFindBar     func(*ui.Context, ui.Element, *FindBar)
+--- a/ui/editor/edit.go
++++ b/ui/editor/edit.go
+@@ -485,6 +485,9 @@
+ 		}
+ 		edits = append(edits, Edit{Start: s.start(), End: s.end(), Text: p})
+ 	}
++	if ed.o.transformPaste != nil {
++		ed.o.transformPaste(edits)
++	}
+ 	sels := slices.Clone(ed.sels)
+ 	ed.apply(edits, editOther, func(move func(int, bias) int) []sel {
+ 		for i := range sels {

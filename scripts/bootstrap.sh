@@ -7,7 +7,7 @@ mygo=$(awk '$1 == "github.com/egoist/mygo" {print $2}' go.mod)
 [ -n "$mygo" ] || { echo 'MyGo version missing from go.mod.' >&2; exit 1; }
 set -- patches/mygo-editor-policy.patch patches/mygo-line-dividers.patch \
     patches/mygo-richtext-transfer.patch patches/mygo-editor-hit-test.patch patches/mygo-inlay-padding.patch \
-    patches/mygo-scrollbar-caret.patch patches/mygo-comments.patch
+    patches/mygo-scrollbar-caret.patch patches/mygo-comments.patch patches/mygo-editor-paste.patch
 patches=$(cat "$@")
 stamp=$(printf '%s\n' "$mygo" "$patches" | cksum)
 if [ -f .deps/mygo/.yohaku-patch ]; then
