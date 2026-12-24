@@ -21,6 +21,7 @@ type App struct {
 	Book                          *notebook.Book
 	Store                         notebook.Store
 	Window                        *mygo.Window
+	reopenItem                    *mygo.MenuItem
 	SaveError                     string
 	dirty                         bool
 	due                           time.Time

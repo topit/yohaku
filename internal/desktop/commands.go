@@ -126,7 +126,7 @@ func (a *App) commandItems() []commandItem {
 	add("Rename current note", n.Title, "⌘⇧R", "重命名 改名 标签", func(*ui.Context) { a.rename() })
 	add("Close current note", "Archive, not delete · can be reopened", "⌘W", "关闭 归档 标签", func(*ui.Context) { a.Book.Close(a.Book.Active) })
 	if len(a.Book.Closed) > 0 {
-		add("Reopen last closed note", a.Book.Closed[len(a.Book.Closed)-1].Title, "⌘⇧T", "重开 恢复 归档", func(*ui.Context) { a.Book.Reopen() })
+		add("Reopen last closed note", a.Book.Closed[len(a.Book.Closed)-1].Title, "⌘⇧T", "重新打开关闭的标签 重开 恢复 归档 reopen closed tab", func(*ui.Context) { a.reopenTab() })
 	}
 	if n.Rich == nil {
 		add("Add block", "After the current block", "⌘↩", "新建 添加 分块", func(*ui.Context) { n.AddBlock() })

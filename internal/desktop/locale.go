@@ -169,6 +169,7 @@ var chinese = map[string]string{
 	"Close current note":                    "关闭当前笔记",
 	"Rename tab":                            "重命名标签",
 	"Close tab":                             "关闭标签",
+	"Reopen closed tab":                     "重新打开关闭的标签",
 	"Close other tabs":                      "关闭其他标签",
 	"Close tabs to the right":               "关闭右侧标签",
 	"Archive, not delete · can be reopened": "归档而非删除，可以重新打开",

@@ -158,6 +158,9 @@ func (a *App) View(c *ui.Context) {
 		a.themeView(c)
 	}
 	a.heynoteImportView(c)
+	if item := a.reopenItem; item != nil && item.IsEnabled() != a.canReopen() {
+		item.SetEnabled(a.canReopen())
+	}
 	// Inputs and block commands execute while building the view. Invalidate
 	// old results immediately, without treating inlays as document mutations.
 	a.mathFrame(c)
@@ -384,6 +387,12 @@ func (a *App) tabMenu(n *notebook.Note, m *ui.Menu) {
 	}
 	if m.Item(a.T(tailTitle)).Disabled(i == len(a.Book.Open)-1).Chosen() {
 		command = "right"
+	}
+	m.Separator()
+	mods, key, _ = parseBinding(a.commandBinding("note.reopen"))
+	if m.Item(a.T("Reopen closed tab")).Shortcut(mods, key).Disabled(!a.canReopen()).Chosen() {
+		a.pending = func(*ui.Context) { a.reopenTab() }
+		return
 	}
 	if command == "" {
 		return

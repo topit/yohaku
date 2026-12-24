@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,9 +16,8 @@ type mathState struct {
 	worker              *mathnote.Worker
 	noteID              string
 	version, generation uint64
-	due                 time.Time
 	blocks              []mathnote.Block
-	pending             bool
+	submitted           []mathnote.Block
 	results             []mathnote.Result
 	err                 string
 	completionVersion   uint64
@@ -49,6 +49,79 @@ func (a *App) Close() {
 	}
 }
 
+// Blocks have independent scopes. Within a changed block only complete lines
+// before the first edit have the same inputs (including implicit prev).
+func moveMathResults(old, next []mathnote.Block, results []mathnote.Result) []mathnote.Result {
+	if len(results) == 0 || len(next) == 0 {
+		return nil
+	}
+	rows := make([][]mathnote.Result, len(old))
+	byText := make(map[string]int, len(old))
+	for i, b := range old {
+		byText[b.Text] = i
+		count := 0
+		for count < len(results) && results[count].Start <= b.Start+len(b.Text) {
+			count++
+		}
+		rows[i], results = results[:count], results[count:]
+	}
+	var moved []mathnote.Result
+	for i, b := range next {
+		limit := len(b.Text)
+		j, exact := byText[b.Text]
+		if !exact {
+			if i >= len(old) {
+				continue
+			}
+			j = i
+			common := 0
+			for common < min(len(old[j].Text), len(b.Text)) && old[j].Text[common] == b.Text[common] {
+				common++
+			}
+			limit = strings.LastIndexByte(b.Text[:common], '\n')
+		}
+		for _, r := range rows[j] {
+			if r.End-old[j].Start > limit {
+				break
+			}
+			delta := b.Start - old[j].Start
+			r.Start += delta
+			r.End += delta
+			moved = append(moved, r)
+		}
+	}
+	return moved
+}
+
+func (m *mathState) updateBlocks(blocks []mathnote.Block, switched bool) {
+	old := m.blocks
+	m.blocks = blocks
+	if !switched && slices.Equal(old, blocks) {
+		return
+	}
+	m.inlaysDirty = true
+	if switched {
+		m.results = nil
+	} else {
+		m.results = moveMathResults(old, blocks, m.results)
+		if slices.EqualFunc(old, blocks, func(x, y mathnote.Block) bool { return x.Text == y.Text }) {
+			return // Only offsets changed. Even an in-flight calculation is valid.
+		}
+	}
+	m.generation++
+	m.err, m.submitted = "", blocks
+	if len(blocks) == 0 {
+		if m.worker != nil {
+			m.worker.Cancel()
+		}
+		return
+	}
+	if m.worker == nil {
+		m.worker = mathnote.NewWorker()
+	}
+	m.worker.Submit(m.generation, blocks)
+}
+
 func (a *App) mathFrame(c *ui.Context) {
 	defer a.mathCompletion(c)
 	defer a.mathInlays(c)
@@ -58,25 +131,23 @@ func (a *App) mathFrame(c *ui.Context) {
 			m.worker.Cancel()
 		}
 		m.noteID, m.version = "", 0
-		m.results, m.pending, m.due = nil, false, time.Time{}
+		m.results, m.blocks, m.submitted = nil, nil, nil
 		return
 	}
+	generation := m.generation
+	hadResults := m.noteID == n.ID && len(m.results) > 0
 	if m.noteID != n.ID || m.version != n.State.Buffer.Version() {
+		switched := m.noteID != n.ID
 		m.noteID, m.version = n.ID, n.State.Buffer.Version()
-		m.generation++
 		m.completionVersion = 0
 		n.State.ShowCompletions(0, nil)
-		m.results, m.blocks, m.err, m.pending, m.due = nil, nil, "", false, time.Time{}
-		if m.worker != nil {
-			m.worker.Cancel()
-		}
-		n.State.SetInlays(nil)
+		var blocks []mathnote.Block
 		n.State.GutterMarks = nil
 		text := n.State.Buffer.String()
 		snapshot := n.State.Buffer.Snapshot()
 		for _, b := range n.Blocks() {
 			if b.Language == "Math" {
-				m.blocks = append(m.blocks, mathnote.Block{Start: b.Body, Text: text[b.Body:b.End]})
+				blocks = append(blocks, mathnote.Block{Start: b.Body, Text: text[b.Body:b.End]})
 				for i, row := range strings.Split(text[b.Body:b.End], "\n") {
 					if mathnote.LineVariable(row) != "" {
 						n.State.GutterMarks = append(n.State.GutterMarks, editor.GutterMark{Line: snapshot.LineOf(b.Body) + i, Color: a.colors.UI.Accent})
@@ -84,48 +155,57 @@ func (a *App) mathFrame(c *ui.Context) {
 				}
 			}
 		}
-		if len(m.blocks) > 0 {
-			m.due = c.Now().Add(180 * time.Millisecond)
-		}
+		m.updateBlocks(blocks, switched)
 		c.After(0)
 	}
-	if !m.due.IsZero() {
-		if c.Now().Before(m.due) {
-			c.After(m.due.Sub(c.Now()))
-		} else {
-			if m.worker == nil {
-				m.worker = mathnote.NewWorker()
-			}
-			m.worker.Submit(m.generation, m.blocks)
-			m.pending, m.due = true, time.Time{}
-		}
-	}
-	if !m.pending {
+	if m.submitted == nil {
 		return
 	}
-	select {
-	case response := <-m.worker.Results:
-		if response.Generation != m.generation {
-			break // A cancelled job can finish just before cancellation.
+	// Give a warm calculation part of one frame to replace the old hints
+	// atomically. Cold starts and subsequent frames never wait for the VM.
+	var response mathnote.Response
+	if hadResults && generation != m.generation {
+		select {
+		case response = <-m.worker.Results:
+		case <-time.After(6 * time.Millisecond):
+			return // The edit already requested another frame.
 		}
-		m.pending = false
-		if response.Err != nil {
-			m.err = response.Err.Error()
-		} else {
-			m.results = response.Results
-			m.inlaysDirty = true
+	} else {
+		select {
+		case response = <-m.worker.Results:
+		default:
+			c.After(8 * time.Millisecond)
+			return
 		}
+	}
+	if response.Generation != m.generation {
 		c.After(0)
-	default:
+		return // A cancelled job can finish just before cancellation.
 	}
-	if m.pending {
-		c.After(30 * time.Millisecond)
+	m.inlaysDirty = true
+	if response.Err != nil {
+		m.err = response.Err.Error()
+		m.results = nil
+	} else {
+		m.results = response.Results
+		if !slices.Equal(m.submitted, m.blocks) {
+			m.results = moveMathResults(m.submitted, m.blocks, m.results)
+		}
 	}
+	m.submitted = nil
+	c.After(0)
 }
 
 func (a *App) mathInlays(c *ui.Context) {
 	n, m := a.Book.Current(), &a.math
-	if n.Rich != nil || m.noteID != n.ID || m.pending || !m.due.IsZero() || len(m.results) == 0 {
+	if n.Rich != nil || m.noteID != n.ID {
+		return
+	}
+	if len(m.results) == 0 {
+		if m.inlaysDirty {
+			n.State.SetInlays(nil)
+			m.inlaysDirty = false
+		}
 		return
 	}
 	family, _ := editorFont(a.prefs.FontFamily)
@@ -222,7 +302,7 @@ func (a *App) mathError(detail string) string {
 
 func (a *App) mathHover(n *notebook.Note, request editor.HoverRequest) {
 	m := &a.math
-	if m.noteID != n.ID || m.version != request.Version || m.version != n.State.Buffer.Version() || m.pending || !m.due.IsZero() {
+	if m.noteID != n.ID || m.version != request.Version || m.version != n.State.Buffer.Version() {
 		return
 	}
 	for _, r := range m.results {
@@ -291,7 +371,7 @@ func (a *App) mathInput(c *ui.Context, n *notebook.Note, ev ui.InputEvent) bool 
 			a.captureBlock(n, line)
 		}
 		m := &a.math
-		if ev.Button == 0 && ev.Mods == 0 && offset >= 0 && m.noteID == n.ID && m.version == n.State.Buffer.Version() && !m.pending && m.due.IsZero() {
+		if ev.Button == 0 && ev.Mods == 0 && offset >= 0 && m.noteID == n.ID && m.version == n.State.Buffer.Version() {
 			for _, r := range m.results {
 				if r.End == offset && r.Copy != "" {
 					c.Services().WriteClipboard(r.Copy)
@@ -332,7 +412,7 @@ func (a *App) mathMenu(n *notebook.Note, m *ui.Menu) {
 
 func (a *App) currentMath() mathnote.Result {
 	n, m := a.Book.Current(), &a.math
-	if m.noteID != n.ID || m.version != n.State.Buffer.Version() || m.pending || !m.due.IsZero() {
+	if m.noteID != n.ID || m.version != n.State.Buffer.Version() {
 		return mathnote.Result{}
 	}
 	for _, r := range m.results {
@@ -351,7 +431,7 @@ func (a *App) copyMath(c *ui.Context) {
 }
 
 func (a *App) mathStatus() string {
-	if a.math.pending || !a.math.due.IsZero() {
+	if a.math.submitted != nil {
 		return a.T("Calculating…")
 	}
 	if a.math.err != "" {

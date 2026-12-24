@@ -291,7 +291,8 @@ backup; external editing/live synchronization is not supported.
   Normal quit flushes the library. Keep pending-save files if recovery fails.
 - Scrolling or moving the cursor alone does not trigger saves. Reading positions
   are persisted with the next edit/tab change, manual save or normal quit.
-- **Close means archive, not delete.** Reopen with `⌘⇧T` or the command center.
+- **Close means archive, not delete.** Press `⌘⇧T` or choose **Reopen closed tab** from File or a tab's context menu.
+  Repeat to reopen tabs newest first. To find one by title, use `⌘K` → **View all notes** → **Closed notes**.
   Archives survive restarts and are not automatically purged, so they consume space.
 - Undo survives tab switching and close/reopen during a run, **not an app restart**.
 - Save failures remain visible, retain in-memory content, retry and block normal

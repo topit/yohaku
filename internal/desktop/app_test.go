@@ -752,6 +752,53 @@ func TestTabContextActionsPreserveNotesAndRecovery(t *testing.T) {
 	})
 }
 
+func TestReopenClosedTabAfterRestart(t *testing.T) {
+	store := notebook.Store{Dir: t.TempDir()}
+	b := notebook.NewBook()
+	b.Rename("First")
+	first := b.Current()
+	b.New()
+	second := b.Current()
+	a := desktop.New(b, store)
+	tt := ui.NewTester(a.View, 760, 480)
+	tt.Type("unsaved draft")
+	tt.Key(ui.Cmd, ui.KeyW)
+	tt.Type("last tab")
+	tt.Key(ui.Cmd, ui.KeyW)
+	if err := a.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	a.Close()
+	b, err := store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a = desktop.New(b, store)
+	defer a.Close()
+	tt = ui.NewTester(a.View, 760, 480)
+	blank := b.Current()
+	if err := tt.RightClick(blank.Title); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Reopen closed tab"); err != nil {
+		t.Fatal(err, tt.Menu())
+	}
+	tt.Frame()
+	if b.Current().ID != first.ID || b.Current().Title != "First" || !strings.HasSuffix(b.Current().State.Buffer.String(), "last tab") {
+		t.Fatal("context menu did not restore the most recent draft", b.Snapshot())
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyT)
+	if b.Current().ID != second.ID || !strings.HasSuffix(b.Current().State.Buffer.String(), "unsaved draft") || len(b.Open) != 3 || b.Open[0] != blank || len(b.Closed) != 0 {
+		t.Fatal("shortcut did not restore the remaining draft alongside the blank tab", b.Snapshot())
+	}
+	if err := tt.RightClick("First"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem("Reopen closed tab"); err == nil {
+		t.Fatal("reopen enabled without closed tabs")
+	}
+}
+
 func TestCompactTabsRenameRevealAndLanguageMenu(t *testing.T) {
 	b := notebook.NewBook()
 	for _, title := range []string{"First thought", "Reading notes", "Long running ideas", "Design references", "中文随笔", "Last thought"} {
@@ -1287,8 +1334,8 @@ func TestMathEditingCopyUndoAndRestart(t *testing.T) {
 	tt.Type(" + 5")
 	tt.SetClipboard("stale guard")
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
-	if tt.Clipboard() != "stale guard" {
-		t.Fatal("copied stale result")
+	if got := tt.Clipboard(); got != "stale guard" && got != "62" {
+		t.Fatal("copied stale result", got)
 	}
 	awaitResult(tt, "62")
 	tt.Key(ui.Cmd, ui.KeyZ)
@@ -1457,6 +1504,78 @@ func TestMathLanguageLineVariablesCompletionAndResultClick(t *testing.T) {
 	if restored.Current().State.Buffer.String() != n.State.Buffer.String() {
 		t.Fatal("variable removal undo lost content")
 	}
+}
+
+func TestMathResultsDuringTyping(t *testing.T) {
+	text := notebook.Header("Math") + "9 * 7\nprice = 19\nprice * 3\nprev + 5\n" + notebook.Header("Plain Text") + "Notes\n" + notebook.Header("Math") + "125 * 8"
+	n, err := notebook.NewNote("Typing", text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := notebook.NewBook()
+	b.Open[0] = n
+	a := desktop.New(b, notebook.Store{Dir: t.TempDir()})
+	defer a.Close()
+	tt := ui.NewTester(a.View, 1080, 740)
+	selectEnd := func(line string) {
+		at := strings.Index(n.State.Buffer.String(), line) + len(line)
+		n.State.Select(at, at)
+	}
+	copyResult := func(line string) string {
+		selectEnd(line)
+		tt.SetClipboard("none")
+		tt.Key(ui.Cmd|ui.Shift, ui.KeyC)
+		return tt.Clipboard()
+	}
+	await := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for copyResult("prev + 5") != want {
+			if time.Now().After(deadline) {
+				t.Fatal("missing dependent result", want, n.State.Buffer.String())
+			}
+			tt.Advance(200 * time.Millisecond)
+			time.Sleep(time.Millisecond)
+		}
+	}
+	await("62")
+	selectEnd("Notes")
+	tt.Compose("zhong", 5)
+	tt.Key(0, ui.KeyEnter)
+	if n.State.Buffer.String() != strings.Replace(text, "Notes", "Noteszhong", 1) {
+		t.Fatal("Enter should leave the marked text in place")
+	}
+	tt.Type("中文\nnext")
+	if n.State.Buffer.String() != strings.Replace(text, "Notes", "Notes中文\nnext", 1) {
+		t.Fatal("composition commit changed surrounding blocks", n.State.Buffer.String())
+	}
+	if got := copyResult("125 * 8"); got != "1000" {
+		t.Fatal("shifted result disappeared after plain text edit:", got)
+	}
+	selectEnd("price = 19")
+	tt.Type("1")
+	if got := copyResult("prev + 5"); got != "none" && got != "578" {
+		t.Fatal("stale dependent result:", got)
+	}
+	if copyResult("9 * 7") != "63" || copyResult("125 * 8") != "1000" {
+		t.Fatal("unaffected results disappeared during Math edit")
+	}
+	await("578")
+	tt.Key(ui.Cmd, ui.KeyZ)
+	await("62")
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyZ)
+	await("578")
+	selectEnd("125 * 8")
+	n.MoveBlock(-1)
+	n.MoveBlock(-1)
+	tt.Frame()
+	if !strings.HasPrefix(n.State.Buffer.String(), notebook.Header("Math")+"125 * 8") ||
+		copyResult("125 * 8") != "1000" || copyResult("prev + 5") != "578" {
+		t.Fatal("results did not follow the reordered Math blocks")
+	}
+	selectEnd("price * 3")
+	tt.Type("\n4") // A literal changes prev even though it has no inlay.
+	await("9")
 }
 
 func TestMathResultsAlignAcrossChineseTabsAndResize(t *testing.T) {

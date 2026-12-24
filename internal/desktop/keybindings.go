@@ -24,7 +24,7 @@ func (a *App) appCommands() []appCommand {
 		{"note.new", "New block note", "Cmd+N", false, func(*ui.Context) { a.Book.New(); a.focus, a.renameID = true, "" }},
 		{"note.rich", "New image & text note", "Cmd+Alt+N", false, func(*ui.Context) { a.NewRichNote() }},
 		{"note.close", "Close current note", "Cmd+W", false, func(*ui.Context) { a.Book.Close(a.Book.Active); a.focus, a.renameID = true, "" }},
-		{"note.reopen", "Reopen last closed note", "Cmd+Shift+T", false, func(*ui.Context) { a.Book.Reopen(); a.focus, a.renameID = true, "" }},
+		{"note.reopen", "Reopen last closed note", "Cmd+Shift+T", false, func(*ui.Context) { a.reopenTab() }},
 		{"note.rename", "Rename current note", "Cmd+Shift+R", false, func(*ui.Context) { a.rename() }},
 		{"note.import", "Import Heynote files…", "Cmd+Shift+I", false, func(*ui.Context) { a.ImportHeynoteDialog(false) }},
 		{"save", "Save now", "Cmd+S", false, func(*ui.Context) { a.RequestSave() }},

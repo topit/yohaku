@@ -1,12 +1,16 @@
-# Yohaku 0.1.7 preview · 余白预览版
+# Yohaku 0.1.8 preview · 余白预览版
 
 Yohaku is a lightweight, local-first scratchpad built with Go and MyGo Native UI.
 
 ## What's new
 
-**Install v0.1.7 manually if you're on v0.1.6 or earlier.** From now on, use
-**Settings → Updates → Check for updates** to check GitHub, including previews.
-Yohaku never checks in the background.
+- Typing in a neighboring block no longer clears Math results across the note.
+  Editing a formula starts recalculation immediately, including variables and `prev`.
+- Choose **File → Reopen Closed Tab** or right-click a tab to bring back the most
+  recently closed note. Repeat with **⌘⇧T** (Windows: **Ctrl+Shift+T**).
+
+On v0.1.7, use **Settings → Updates → Check for updates**. On v0.1.6 or earlier,
+install v0.1.8 manually. Yohaku never checks in the background.
 
 On supported Mac and Windows Setup installations, choose **Download and install**
 for a newer signed release. You can cancel the download. Yohaku saves your notes
@@ -15,8 +19,12 @@ use the update next time. Windows ZIP copies still update manually.
 
 ## 本次更新
 
-**使用 v0.1.6 或更早版本时，请先手动安装 v0.1.7。** 以后可在「设置 → 更新」中点击
-「检查更新」，查询 GitHub 上的新版本（含预览版）。余白不会在后台检查。
+- 在相邻块输入时，其他 Math 块的结果不再一起消失。修改算式后立即重算，变量和 `prev` 会跟着更新。
+- 在「文件」菜单或标签右键菜单中选择「重新打开关闭的标签」，即可找回最近关闭的笔记。
+  连按 **⌘⇧T**（Windows：**Ctrl+Shift+T**）可按关闭顺序从近到远逐个恢复。
+
+v0.1.7 用户可在「设置 → 更新」中点击「检查更新」。v0.1.6 及更早版本请手动安装 v0.1.8。
+余白不会在后台检查。
 
 支持应用内更新的 Mac 和 Windows 安装版可点击「下载并安装」，下载中可以取消。
 余白会先保存笔记并验证更新签名，保存或验证失败就停止安装。更新就绪后可立即重启，
